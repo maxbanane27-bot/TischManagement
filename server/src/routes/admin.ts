@@ -199,16 +199,32 @@ export default async function adminRoutes(app: FastifyInstance) {
             posY: z.number().min(0).max(100),
             rotation: z.number().int().min(0).max(359),
             scale: z.number().min(0.5).max(2),
+            number: z.number().int().min(1).max(9999).optional(),
           }),
         ),
         req.body,
       );
+      const seen = new Set<number>();
+      for (const it of items) {
+        if (it.number === undefined) continue;
+        if (seen.has(it.number)) throw new HttpError(409, `Tischnummer ${it.number} ist mehrfach vergeben`);
+        seen.add(it.number);
+      }
       await tx(async (c) => {
-        for (const it of items) {
-          await c.query('UPDATE billiard_tables SET room_id = $2, pos_x = $3, pos_y = $4, rotation = $5, scale = $6 WHERE id = $1', [
-            it.id, it.roomId, it.posX, it.posY, it.rotation, it.scale,
-          ]);
+        // Renumbering in two steps, so that swapping two numbers (e.g. 5 ↔ 6) does not trip the UNIQUE constraint midway
+        const renumber = items.filter((it) => it.number !== undefined);
+        for (const it of renumber) {
+          await c.query('UPDATE billiard_tables SET number = -id WHERE id = $1 AND number <> $2', [it.id, it.number]);
         }
+        for (const it of items) {
+          await c.query(
+            'UPDATE billiard_tables SET room_id = $2, pos_x = $3, pos_y = $4, rotation = $5, scale = $6, number = coalesce($7, number) WHERE id = $1',
+            [it.id, it.roomId, it.posX, it.posY, it.rotation, it.scale, it.number ?? null],
+          );
+        }
+      }).catch((err) => {
+        if (err?.code === '23505') throw new HttpError(409, 'Diese Tischnummer ist bereits an einen anderen Tisch vergeben');
+        throw err;
       });
       broadcast('config', 'floor');
       return { ok: true };

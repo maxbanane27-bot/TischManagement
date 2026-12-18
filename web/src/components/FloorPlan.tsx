@@ -13,6 +13,7 @@ export interface LayoutPos {
   rotation: number;
   scale: number;
   room_id: number;
+  number: number;
 }
 
 export function tableStatus(t: FloorTable): TableStatus {
@@ -52,14 +53,14 @@ export function FloorPlan({ tables, now, selectedId, onSelect, editMode, layout,
   return (
     <div ref={wrapRef} className="flex h-full w-full items-center justify-center">
       <div
-        className={clsx('floor-grid relative rounded-2xl shadow-inner ring-1 ring-white/10', editMode && 'outline-dashed outline-2 outline-offset-2 outline-gold-500')}
+        className={clsx('floor-carpet relative rounded-2xl ring-1 ring-white/10', editMode && 'editing outline-dashed outline-2 outline-offset-2 outline-gold-500')}
         style={{ width: size.w, height: size.h }}
       >
         {size.w > 0 &&
           tables.map((t) => (
             <TableTile
               key={t.id}
-              table={t}
+              table={layout?.[t.id] ? { ...t, number: layout[t.id].number } : t}
               pos={layout?.[t.id] ?? t}
               canvas={size}
               now={now}

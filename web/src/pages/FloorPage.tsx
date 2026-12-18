@@ -103,7 +103,7 @@ export function FloorPage() {
   // ---- layout editor
   const startEdit = () => {
     const l: Record<number, LayoutPos> = {};
-    for (const t of floor!.tables) l[t.id] = { pos_x: t.pos_x, pos_y: t.pos_y, rotation: t.rotation, scale: t.scale, room_id: t.room_id };
+    for (const t of floor!.tables) l[t.id] = { pos_x: t.pos_x, pos_y: t.pos_y, rotation: t.rotation, scale: t.scale, room_id: t.room_id, number: t.number };
     setLayout(l);
     setEditMode(true);
     setSelectedId(null);
@@ -129,11 +129,17 @@ export function FloorPage() {
   useLayoutKeys(editMode, selectedId, nudge, rotate);
 
   const saveLayout = async () => {
+    const nums = Object.values(layout).map((p) => p.number);
+    const dup = nums.find((n, i) => nums.indexOf(n) !== i);
+    if (dup !== undefined) {
+      toast(`Tischnummer ${dup} ist mehrfach vergeben`, 'error');
+      return;
+    }
     setSaving(true);
     try {
       await api.put(
         '/api/admin/layout',
-        Object.entries(layout).map(([id, p]) => ({ id: Number(id), roomId: p.room_id, posX: p.pos_x, posY: p.pos_y, rotation: p.rotation, scale: p.scale })),
+        Object.entries(layout).map(([id, p]) => ({ id: Number(id), roomId: p.room_id, posX: p.pos_x, posY: p.pos_y, rotation: p.rotation, scale: p.scale, number: p.number })),
       );
       await qc.invalidateQueries({ queryKey: ['floor'] });
       setEditMode(false);
@@ -157,9 +163,79 @@ export function FloorPage() {
 
   return (
     <div className="flex h-full min-h-0">
-      <div className="flex min-w-0 flex-1 flex-col bg-brand-900 p-3">
-        {/* room tabs & status */}
-        <div className="mb-3 flex flex-wrap items-center gap-2">
+      <div className="flex min-w-0 flex-1 flex-col p-3">
+
+        {editMode && (
+          <div className="mb-3 flex flex-wrap items-end gap-3 rounded-xl bg-gold-500/15 p-3 text-white ring-1 ring-gold-500/40">
+            {selLayout && selectedId !== null ? (
+              <>
+                <label className="flex items-center gap-2 text-lg font-bold">
+                  Tisch
+                  <TableNumberInput
+                    key={selectedId}
+                    value={selLayout.number}
+                    taken={Object.entries(layout).some(([id, p]) => Number(id) !== selectedId && p.number === selLayout.number)}
+                    onChange={(n) => updatePos(selectedId, { number: n })}
+                  />
+                </label>
+                <Button size="sm" icon={<RotateCcw className="h-4 w-4" />} onClick={() => rotate(-90)}>
+                  −90°
+                </Button>
+                <Button size="sm" onClick={() => rotate(-15)}>−15°</Button>
+                <Button size="sm" onClick={() => rotate(15)}>+15°</Button>
+                <Button size="sm" icon={<RotateCw className="h-4 w-4" />} onClick={() => rotate(90)}>
+                  +90°
+                </Button>
+                <label className="flex items-center gap-2 text-sm">
+                  <Maximize2 className="h-4 w-4" /> Größe
+                  <input
+                    type="range"
+                    min={0.6}
+                    max={1.6}
+                    step={0.05}
+                    value={selLayout.scale}
+                    onChange={(e) => updatePos(selectedId, { scale: Number(e.target.value) })}
+                    className="accent-gold-500"
+                  />
+                  <span className="num w-10">{Math.round(selLayout.scale * 100)}%</span>
+                </label>
+                <Field label={<span className="text-white/80">Raum</span>} className="w-40">
+                  <select className="input py-1.5" value={selLayout.room_id} onChange={(e) => updatePos(selectedId, { room_id: Number(e.target.value) })}>
+                    {rooms.map((r) => (
+                      <option key={r.id} value={r.id}>{r.name}</option>
+                    ))}
+                  </select>
+                </Field>
+              </>
+            ) : (
+              <span className="text-white/85">Tisch antippen und ziehen, um ihn zu verschieben. Ausgewählte Tische können gedreht, skaliert oder in einen anderen Raum verschoben werden.</span>
+            )}
+          </div>
+        )}
+
+        <div className="min-h-0 flex-1">
+          <FloorPlan
+            tables={roomTables}
+            now={now}
+            selectedId={selectedId}
+            onSelect={(id) => setSelectedId((cur) => (editMode ? id : cur === id ? null : id))}
+            editMode={editMode}
+            layout={editMode ? layout : undefined}
+            onMove={(id, x, y) => updatePos(id, { pos_x: x, pos_y: y })}
+          />
+        </div>
+        {showKeys && (
+          <div className="mt-3 grid gap-x-6 gap-y-1 rounded-xl bg-black/30 p-3 text-sm text-white/85 sm:grid-cols-2 lg:grid-cols-3">
+            <span><Key>Bild ↑</Key>/<Key>Bild ↓</Key> oder <Key>Alt</Key>+<Key>1</Key>… Raum wechseln</span>
+            <span>Tischnummer tippen + <Key>↵</Key> Tisch öffnen</span>
+            <span><Key>Esc</Key> Fenster schließen</span>
+            <span><Key>A</Key> Abrechnen · <Key>Z</Key> Zwischenstand</span>
+            <span><Key>W</Key> Tisch wechseln · <Key>Q</Key> Zubehör</span>
+            {isAdmin && <span>Layout: Pfeiltasten verschieben, <Key>R</Key> drehen</span>}
+          </div>
+        )}
+        {/* room tabs & status – at the bottom, within thumb reach on the touch screen */}
+        <div className="mt-3 flex flex-wrap items-center gap-2">
           <div className="flex gap-1 rounded-xl bg-black/25 p-1" role="tablist" aria-label="Räume">
             {rooms.map((r, i) => {
               const c = counts(r.id);
@@ -195,7 +271,7 @@ export function FloorPage() {
                 Tisch {typed}… <span className="font-normal">↵</span>
               </div>
             )}
-            <button onClick={() => setShowKeys((v) => !v)} className="rounded-lg p-2.5 text-white/70 hover:bg-white/10 hover:text-white" aria-label="Tastenkürzel anzeigen">
+            <button onClick={() => setShowKeys((v) => !v)} className={clsx('btn-icon', showKeys && 'bg-white/10 text-gold-300')} aria-label="Tastenkürzel anzeigen" aria-pressed={showKeys}>
               <Keyboard className="h-5 w-5" />
             </button>
             {isAdmin &&
@@ -216,68 +292,6 @@ export function FloorPage() {
           </div>
         </div>
 
-        {showKeys && (
-          <div className="mb-3 grid gap-x-6 gap-y-1 rounded-xl bg-black/30 p-3 text-sm text-white/85 sm:grid-cols-2 lg:grid-cols-3">
-            <span><Key>Bild ↑</Key>/<Key>Bild ↓</Key> oder <Key>Alt</Key>+<Key>1</Key>… Raum wechseln</span>
-            <span>Tischnummer tippen + <Key>↵</Key> Tisch öffnen</span>
-            <span><Key>Esc</Key> Fenster schließen</span>
-            <span><Key>A</Key> Abrechnen · <Key>Z</Key> Zwischenstand</span>
-            <span><Key>W</Key> Tisch wechseln · <Key>Q</Key> Zubehör</span>
-            {isAdmin && <span>Layout: Pfeiltasten verschieben, <Key>R</Key> drehen</span>}
-          </div>
-        )}
-
-        {editMode && (
-          <div className="mb-3 flex flex-wrap items-end gap-3 rounded-xl bg-gold-500/15 p-3 text-white ring-1 ring-gold-500/40">
-            {selLayout && selectedId !== null ? (
-              <>
-                <div className="text-lg font-bold">Tisch {floor.tables.find((t) => t.id === selectedId)?.number}</div>
-                <Button size="sm" icon={<RotateCcw className="h-4 w-4" />} onClick={() => rotate(-90)}>
-                  −90°
-                </Button>
-                <Button size="sm" onClick={() => rotate(-15)}>−15°</Button>
-                <Button size="sm" onClick={() => rotate(15)}>+15°</Button>
-                <Button size="sm" icon={<RotateCw className="h-4 w-4" />} onClick={() => rotate(90)}>
-                  +90°
-                </Button>
-                <label className="flex items-center gap-2 text-sm">
-                  <Maximize2 className="h-4 w-4" /> Größe
-                  <input
-                    type="range"
-                    min={0.6}
-                    max={1.6}
-                    step={0.05}
-                    value={selLayout.scale}
-                    onChange={(e) => updatePos(selectedId, { scale: Number(e.target.value) })}
-                    className="accent-gold-500"
-                  />
-                  <span className="num w-10">{Math.round(selLayout.scale * 100)}%</span>
-                </label>
-                <Field label={<span className="text-white/80">Raum</span>} className="w-40">
-                  <select className="input py-1.5 text-slate-900" value={selLayout.room_id} onChange={(e) => updatePos(selectedId, { room_id: Number(e.target.value) })}>
-                    {rooms.map((r) => (
-                      <option key={r.id} value={r.id}>{r.name}</option>
-                    ))}
-                  </select>
-                </Field>
-              </>
-            ) : (
-              <span className="text-white/85">Tisch antippen und ziehen, um ihn zu verschieben. Ausgewählte Tische können gedreht, skaliert oder in einen anderen Raum verschoben werden.</span>
-            )}
-          </div>
-        )}
-
-        <div className="min-h-0 flex-1">
-          <FloorPlan
-            tables={roomTables}
-            now={now}
-            selectedId={selectedId}
-            onSelect={(id) => setSelectedId((cur) => (editMode ? id : cur === id ? null : id))}
-            editMode={editMode}
-            layout={editMode ? layout : undefined}
-            onMove={(id, x, y) => updatePos(id, { pos_x: x, pos_y: y })}
-          />
-        </div>
       </div>
 
       {selected && !editMode && (
@@ -300,4 +314,29 @@ function Legend({ color, label }: { color: string; label: string }) {
 
 function Key({ children }: { children: React.ReactNode }) {
   return <kbd className="rounded border border-white/30 bg-white/10 px-1.5 py-0.5 text-xs font-semibold">{children}</kbd>;
+}
+
+/** Table number field for the layout editor: only valid numbers reach the draft, an invalid entry is reset on blur */
+function TableNumberInput({ value, taken, onChange }: { value: number; taken: boolean; onChange: (n: number) => void }) {
+  const [text, setText] = useState(String(value));
+  const valid = (v: string) => /^\d{1,4}$/.test(v) && Number(v) >= 1;
+  return (
+    <span className="relative flex items-center">
+      <input
+        className={clsx('input num w-24 py-1.5 text-center text-lg font-bold', (taken || !valid(text)) && 'border-red-500 ring-2 ring-red-400 focus:border-red-500 focus:ring-red-400')}
+        inputMode="numeric"
+        aria-label="Tischnummer"
+        aria-invalid={taken || !valid(text)}
+        value={text}
+        onChange={(e) => {
+          const v = e.target.value.replace(/\D/g, '').slice(0, 4);
+          setText(v);
+          if (valid(v)) onChange(Number(v));
+        }}
+        onBlur={() => setText(String(value))}
+        onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+      />
+      {taken && <span className="ml-2 text-sm font-semibold text-red-300">bereits vergeben</span>}
+    </span>
+  );
 }

@@ -64,7 +64,7 @@ export function PhotoCapture({ current, onChange }: { current: string | null; on
 
   return (
     <div className="flex flex-col items-center gap-2">
-      <div className="flex h-48 w-48 items-center justify-center overflow-hidden rounded-2xl bg-slate-100 ring-1 ring-slate-200">
+      <div className="flex h-48 w-48 items-center justify-center overflow-hidden rounded-2xl bg-white/10 ring-1 ring-white/10">
         {camera ? (
           <video ref={videoRef} className="h-full w-full object-cover" muted playsInline />
         ) : current ? (
@@ -100,7 +100,7 @@ export function PhotoCapture({ current, onChange }: { current: string | null; on
         </div>
       )}
       <input ref={fileRef} type="file" accept="image/*" capture="user" className="hidden" onChange={(e) => onFile(e.target.files?.[0])} />
-      {error && <p className="text-center text-xs text-red-600">{error}</p>}
+      {error && <p className="text-center text-xs text-red-400">{error}</p>}
     </div>
   );
 }

@@ -81,9 +81,9 @@ export function CheckoutScreen({ sessionId, tableNumber, config, onClose }: { se
         <PaidView detail={paid} config={config} onClose={onClose} />
       ) : (
         <div className="grid flex-1 gap-6 overflow-y-auto p-6 lg:grid-cols-[1fr_420px]">
-          <section className="rounded-2xl bg-white p-6 text-slate-900 shadow-panel">
-            <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-1 text-slate-600">
-              <span className="text-lg font-semibold text-slate-900">{detail!.session.member_name ?? detail!.session.customer_name ?? 'Gast'}</span>
+          <section className="rounded-2xl bg-brand-800 p-6 text-white shadow-panel">
+            <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-1 text-slate-300">
+              <span className="text-lg font-semibold text-white">{detail!.session.member_name ?? detail!.session.customer_name ?? 'Gast'}</span>
               <span>{detail!.session.category_name}</span>
               <span className="flex items-center gap-1">
                 <Users className="h-4 w-4" /> {detail!.session.persons} Personen
@@ -91,8 +91,8 @@ export function CheckoutScreen({ sessionId, tableNumber, config, onClose }: { se
             </div>
             <BillView bill={detail!.bill} large running />
             {detail!.session.persons > 1 && (
-              <p className="mt-4 text-right text-lg text-slate-600">
-                pro Person ca. <b className="text-slate-900">{euro(Math.ceil(detail!.bill.totalCents / detail!.session.persons))}</b>
+              <p className="mt-4 text-right text-lg text-slate-300">
+                pro Person ca. <b className="text-white">{euro(Math.ceil(detail!.bill.totalCents / detail!.session.persons))}</b>
               </p>
             )}
           </section>
@@ -113,10 +113,10 @@ export function CheckoutScreen({ sessionId, tableNumber, config, onClose }: { se
                   )}
                 </div>
                 {detail!.bonus.rewardsAvailable > 0 ? (
-                  <div className="mt-3 flex items-center justify-between gap-3 rounded-xl bg-white p-3 text-slate-900">
+                  <div className="mt-3 flex items-center justify-between gap-3 rounded-xl bg-brand-800 p-3 text-white">
                     <div className="text-sm">
                       Freiminuten einlösen
-                      <div className="text-xs text-slate-500">
+                      <div className="text-xs text-slate-400">
                         je {detail!.bonus.redeemMinutes} Min. für {detail!.bonus.thresholdPoints} Punkte
                       </div>
                     </div>
@@ -136,11 +136,11 @@ export function CheckoutScreen({ sessionId, tableNumber, config, onClose }: { se
             </div>
 
             {cardStep ? (
-              <div className="rounded-2xl bg-white p-5 text-slate-900">
+              <div className="rounded-2xl bg-brand-800 p-5 text-white">
                 <div className="mb-2 flex items-center gap-2 text-lg font-bold">
                   <CreditCard className="h-6 w-6" /> Kartenzahlung
                 </div>
-                <p className="mb-4 text-slate-600">
+                <p className="mb-4 text-slate-300">
                   Bitte <b>{euro(detail!.bill.totalCents)}</b> am Kartenterminal eingeben und die erfolgreiche Zahlung hier bestätigen.
                 </p>
                 <div className="grid grid-cols-2 gap-2">
@@ -184,15 +184,15 @@ function PaidView({ detail, config, onClose }: { detail: SessionDetail; config: 
   const s = detail.session;
   return (
     <div className="flex flex-1 items-center justify-center p-6">
-      <div className="w-full max-w-xl rounded-2xl bg-white p-8 text-center text-slate-900 shadow-panel">
-        <CheckCircle2 className="mx-auto h-20 w-20 text-emerald-600" />
+      <div className="w-full max-w-xl rounded-2xl bg-brand-800 p-8 text-center text-white shadow-panel">
+        <CheckCircle2 className="mx-auto h-20 w-20 text-emerald-400" />
         <h2 className="mt-3 text-3xl font-black">Bezahlt</h2>
         <p className="num mt-2 text-4xl font-black">{euro(detail.bill.totalCents)}</p>
-        <p className="mt-1 text-slate-600">
+        <p className="mt-1 text-slate-300">
           {paymentLabel[s.payment_method ?? '']} · Beleg Nr. {s.receipt_no}
         </p>
         {s.member_id && (
-          <p className={clsx('mt-4 rounded-xl bg-amber-50 p-3 text-amber-900')}>
+          <p className={clsx('mt-4 rounded-xl bg-amber-500/10 p-3 text-amber-200')}>
             {s.bonus_points_earned ? `+${s.bonus_points_earned} Bonuspunkte · ` : ''}
             neuer Punktestand: <b>{detail.bonus.balance}</b>
           </p>

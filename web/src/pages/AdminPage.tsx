@@ -126,7 +126,7 @@ function Crud({ title, path, rows, fields, hint }: { title: string; path: string
       <div className="mb-3 flex items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold">{title}</h2>
-          {hint && <p className="text-sm text-slate-500">{hint}</p>}
+          {hint && <p className="text-sm text-slate-400">{hint}</p>}
         </div>
         <Button variant="primary" icon={<Plus className="h-5 w-5" />} onClick={() => setEdit({})}>
           Neu
@@ -148,7 +148,7 @@ function Crud({ title, path, rows, fields, hint }: { title: string; path: string
                 {fields.map((f) => (
                   <td key={f.key}>
                     {f.type === 'bool' ? (
-                      r[f.col] ? <Badge color="green">ja</Badge> : <span className="text-slate-400">nein</span>
+                      r[f.col] ? <Badge color="green">ja</Badge> : <span className="text-slate-500">nein</span>
                     ) : f.type === 'euro' ? (
                       euro(r[f.col])
                     ) : f.type === 'color' ? (
@@ -164,7 +164,7 @@ function Crud({ title, path, rows, fields, hint }: { title: string; path: string
                   <Button size="sm" variant="ghost" onClick={() => setEdit(r)} aria-label="Bearbeiten">
                     <Pencil className="h-4 w-4" />
                   </Button>
-                  <Button size="sm" variant="ghost" className="text-red-600" onClick={() => setDel(r)} aria-label="Löschen">
+                  <Button size="sm" variant="ghost" className="text-red-400" onClick={() => setDel(r)} aria-label="Löschen">
                     <Trash2 className="h-4 w-4" />
                   </Button>
                 </td>
@@ -251,7 +251,7 @@ function CrudForm({ path, row, fields, title, onClose }: { path: string; row: an
                   ))}
                 </select>
               ) : f.type === 'color' ? (
-                <input type="color" className="h-11 w-20 rounded-lg border border-slate-300" value={v[f.key]} onChange={(e) => setV({ ...v, [f.key]: e.target.value })} />
+                <input type="color" className="h-11 w-20 rounded-lg border border-white/20" value={v[f.key]} onChange={(e) => setV({ ...v, [f.key]: e.target.value })} />
               ) : (
                 <div className="relative">
                   <input
@@ -261,7 +261,7 @@ function CrudForm({ path, row, fields, title, onClose }: { path: string; row: an
                     value={v[f.key] ?? ''}
                     onChange={(e) => setV({ ...v, [f.key]: e.target.value })}
                   />
-                  {f.type === 'euro' && <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">€</span>}
+                  {f.type === 'euro' && <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500">€</span>}
                 </div>
               )}
             </Field>
@@ -279,7 +279,7 @@ function TablesAdmin({ config }: { config: Config }) {
   const typeOptions = config.tableTypes.map((t) => ({ value: t.id, label: t.name }));
   return (
     <div className="space-y-5">
-      <p className="rounded-xl bg-brand-50 p-3 text-sm text-brand-800">
+      <p className="rounded-xl bg-white/10 p-3 text-sm text-brand-200">
         Position, Drehung und Größe der Tische im Raumplan stellen Sie direkt auf der Seite <b>Tische</b> über <b>„Layout bearbeiten“</b> ein.
       </p>
       <Crud
@@ -360,7 +360,7 @@ function TariffsAdmin({ config }: { config: Config }) {
       <div className="mb-3 flex items-center justify-between">
         <div>
           <h2 className="text-lg font-bold">Tarife (Preis pro Stunde, brutto)</h2>
-          <p className="text-sm text-slate-500">
+          <p className="text-sm text-slate-400">
             Abrechnung minutengenau{config.settings.billing.incrementMinutes > 1 ? `, aufgerundet auf ${config.settings.billing.incrementMinutes} Min.` : ''}. Leeres Feld = kein Tarif (Start nicht möglich). Änderungen gelten für neu gestartete Tische.
           </p>
         </div>
@@ -395,7 +395,7 @@ function TariffsAdmin({ config }: { config: Config }) {
                         onChange={(e) => setVals({ ...vals, [key(c.id, t.id)]: e.target.value })}
                         aria-label={`Preis ${c.name} ${t.name}`}
                       />
-                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-slate-400">€/h</span>
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-slate-500">€/h</span>
                     </div>
                   </td>
                 ))}
@@ -438,7 +438,7 @@ function BonusAdmin({ settings }: { settings: Settings }) {
   return (
     <section className="card max-w-3xl p-5">
       <h2 className="mb-1 text-lg font-bold">Bonusprogramm</h2>
-      <p className="mb-4 text-sm text-slate-500">
+      <p className="mb-4 text-sm text-slate-400">
         Mitglieder in Kategorien mit „Sammelt Bonuspunkte“ erhalten Punkte für bezahlte Spielzeit. Ab der Schwelle können Punkte an der Kasse gegen Freiminuten eingelöst werden.
       </p>
       <div className="mb-4">
@@ -450,7 +450,7 @@ function BonusAdmin({ settings }: { settings: Settings }) {
         <NumField label="Punkte für eine Belohnung" value={b.redeemThresholdPoints} onChange={(v) => setB({ ...b, redeemThresholdPoints: v })} />
         <NumField label="Freiminuten pro Belohnung" value={b.redeemMinutes} onChange={(v) => setB({ ...b, redeemMinutes: v })} />
       </div>
-      <p className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+      <p className="mt-4 rounded-lg bg-amber-500/10 p-3 text-sm text-amber-200">
         Beispiel: 2 Std. spielen = {Math.floor(2 * b.pointsPerHour) + b.pointsPerSession} Punkte. Nach {b.redeemThresholdPoints} Punkten gibt es {b.redeemMinutes} Minuten gratis
         {b.pointsPerHour > 0 && ` (≈ alle ${Math.ceil(b.redeemThresholdPoints / b.pointsPerHour)} Spielstunden)`}.
       </p>
@@ -566,7 +566,7 @@ function OpeningAdmin() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-brand-50 p-3 text-sm text-brand-800">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white/10 p-3 text-sm text-brand-200">
         <span>
           Öffnungszeiten werden für die <b>Auslastung in %</b> verwendet. Saisonen wiederholen sich jährlich und gelten ab ihrem Startdatum bis zur nächsten Saison. Schließzeit vor der Öffnungszeit = nach Mitternacht.
         </span>
@@ -591,19 +591,19 @@ function OpeningAdmin() {
                   ))}
                 </select>
               </Field>
-              <Button variant="ghost" className="text-red-600" onClick={() => setSeasons(seasons.filter((_, j) => j !== i))} aria-label="Saison löschen" disabled={seasons.length <= 1}>
+              <Button variant="ghost" className="text-red-400" onClick={() => setSeasons(seasons.filter((_, j) => j !== i))} aria-label="Saison löschen" disabled={seasons.length <= 1}>
                 <Trash2 className="h-5 w-5" />
               </Button>
             </div>
             <table className="w-full text-sm">
               <tbody>
                 {s.hours.map((h) => (
-                  <tr key={h.weekday} className="border-t border-slate-100">
+                  <tr key={h.weekday} className="border-t border-white/5">
                     <td className="py-1.5 pr-2 font-medium">{WEEKDAYS[h.weekday - 1]}</td>
                     <td className="py-1.5">
                       <input type="time" className="input py-1.5" disabled={h.closed} value={h.openTime ?? ''} onChange={(e) => updHour(i, h.weekday, { openTime: e.target.value })} aria-label="Öffnet" />
                     </td>
-                    <td className="px-1 text-slate-400">–</td>
+                    <td className="px-1 text-slate-500">–</td>
                     <td className="py-1.5">
                       <input type="time" className="input py-1.5" disabled={h.closed} value={h.closeTime ?? ''} onChange={(e) => updHour(i, h.weekday, { closeTime: e.target.value })} aria-label="Schließt" />
                     </td>
@@ -654,7 +654,7 @@ function OpeningAdmin() {
                   <td><Toggle checked={e.closed} onChange={(v) => updEx(i, { closed: v })} label="" /></td>
                   <td><input className="input py-1.5" value={e.note ?? ''} onChange={(ev) => updEx(i, { note: ev.target.value })} /></td>
                   <td>
-                    <Button size="sm" variant="ghost" className="text-red-600" onClick={() => setExceptions(exceptions.filter((_, j) => j !== i))} aria-label="Sondertag löschen">
+                    <Button size="sm" variant="ghost" className="text-red-400" onClick={() => setExceptions(exceptions.filter((_, j) => j !== i))} aria-label="Sondertag löschen">
                       <Trash2 className="h-4 w-4" />
                     </Button>
                   </td>
@@ -686,7 +686,7 @@ function UsersAdmin() {
       <div className="mb-3 flex items-center justify-between">
         <div>
           <h2 className="text-lg font-bold">Benutzer</h2>
-          <p className="text-sm text-slate-500">Theke: Tische starten, abrechnen, reservieren, Mitglieder erfassen. Administrator: zusätzlich Verwaltung und Statistik.</p>
+          <p className="text-sm text-slate-400">Theke: Tische starten, abrechnen, reservieren, Mitglieder erfassen. Administrator: zusätzlich Verwaltung und Statistik.</p>
         </div>
         <Button variant="primary" icon={<Plus className="h-5 w-5" />} onClick={() => setEdit('new')}>
           Neuer Benutzer

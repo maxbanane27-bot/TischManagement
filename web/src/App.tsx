@@ -85,9 +85,9 @@ function Header({ connected }: { connected: boolean }) {
       : []),
   ];
   return (
-    <header className="flex items-center gap-2 bg-brand-950 px-3 text-white shadow">
+    <header className="app-header z-10 flex items-center gap-2 px-3 text-white">
       <NavLink to="/" className="my-1.5 mr-2 shrink-0 overflow-hidden rounded-lg bg-brand-400" aria-label="Startseite">
-        <img src="/logo.png" alt="Patricks Rankweil" className="h-11" />
+        <img src="/logo-hd.png" alt="Patricks Rankweil" className="h-11 px-1" />
       </NavLink>
       <nav className="flex min-w-0 flex-1 gap-0.5 overflow-x-auto" aria-label="Hauptnavigation">
         {links.map(({ to, label, icon: Icon }) => (
@@ -95,15 +95,17 @@ function Header({ connected }: { connected: boolean }) {
             key={to}
             to={to}
             end={to === '/'}
+            title={label}
+            aria-label={label}
             className={({ isActive }) =>
               clsx(
                 'flex min-h-[44px] shrink-0 items-center gap-2 rounded-lg px-3 text-[15px] font-semibold transition',
-                isActive ? 'bg-white/15 text-gold-300' : 'text-white/75 hover:bg-white/10 hover:text-white',
+                isActive ? 'nav-active text-gold-300' : 'text-white/75 hover:bg-white/10 hover:text-white',
               )
             }
           >
             <Icon className="h-5 w-5" />
-            <span className={clsx(location.pathname === to ? 'inline' : 'hidden lg:inline')}>{label}</span>
+            <span className={clsx(location.pathname === to ? 'inline' : 'hidden 2xl:inline')}>{label}</span>
           </NavLink>
         ))}
       </nav>
@@ -120,7 +122,7 @@ function Header({ connected }: { connected: boolean }) {
               <span className="block text-xs text-white/60">{admin ? 'Administrator' : 'Theke'}</span>
             </span>
           </button>
-          <button onClick={logout} className="rounded-lg p-2.5 text-white/70 hover:bg-white/10 hover:text-white" aria-label="Abmelden" title="Abmelden">
+          <button onClick={logout} className="btn-icon" aria-label="Abmelden" title="Abmelden">
             <LogOut className="h-5 w-5" />
           </button>
         </div>

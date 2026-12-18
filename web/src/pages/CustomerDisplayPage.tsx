@@ -34,14 +34,14 @@ export function CustomerDisplayPage() {
           </div>
         )}
         {msg.type === 'bill' && (
-          <div className="w-full max-w-3xl rounded-3xl bg-white p-10 text-slate-900 shadow-panel">
+          <div className="w-full max-w-3xl rounded-3xl bg-brand-800 p-10 text-white shadow-panel">
             <h1 className="mb-6 text-3xl font-black">
               {msg.title}
-              {!msg.interim && <span className="ml-3 text-xl font-semibold text-slate-500">Ihre Rechnung</span>}
+              {!msg.interim && <span className="ml-3 text-xl font-semibold text-slate-400">Ihre Rechnung</span>}
             </h1>
             <BillView bill={msg.detail.bill} large running={msg.detail.session.status === 'running'} />
             {msg.detail.bonus.enabled && (
-              <p className="mt-6 rounded-xl bg-amber-50 p-4 text-xl text-amber-900">
+              <p className="mt-6 rounded-xl bg-amber-500/10 p-4 text-xl text-amber-200">
                 Ihr Punktestand: <b>{msg.detail.bonus.balance}</b>
                 {msg.detail.bonus.canEarn && msg.detail.bonus.pointsPreview > 0 && <> · heute +{msg.detail.bonus.pointsPreview} Punkte</>}
               </p>

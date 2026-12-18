@@ -1,13 +1,14 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
-import { CalendarPlus, ChevronLeft, ChevronRight, Phone, Users } from 'lucide-react';
+import { CalendarPlus, CheckCircle2, ChevronLeft, ChevronRight, Phone, Search, Users, X } from 'lucide-react';
 import { api, qs } from '../lib/api';
 import { useConfig, useNow } from '../lib/hooks';
-import { addDays, fmtTime, fmtWeekdayDate, isoDate } from '../lib/format';
+import { addDays, fmtDate, fmtTime, fmtWeekdayDate, isoDate, TZ } from '../lib/format';
 import type { Member, Reservation } from '../lib/types';
 import { Badge, Button, Field, Loading, Modal, PageHeader, Stepper, useErrorToast, useToast } from '../components/ui';
 import { MemberPicker } from '../components/MemberPicker';
+import { CLOTH } from '../components/TableGraphic';
 
 const START_HOUR = 10;
 const HOURS = 17; // 10:00 - 03:00
@@ -24,6 +25,17 @@ export function ReservationsPage() {
   const [date, setDate] = useState(isoDate());
   const [dialog, setDialog] = useState<null | DialogInit>(null);
   const now = useNow(60_000);
+  const [search, setSearch] = useState('');
+  const [term, setTerm] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setTerm(search.trim()), 250);
+    return () => clearTimeout(t);
+  }, [search]);
+  const { data: found, isFetching: searching } = useQuery({
+    queryKey: ['reservations', 'search', term],
+    queryFn: () => api.get<Reservation[]>(`/api/reservations/search${qs({ q: term })}`),
+    enabled: term.length > 0,
+  });
 
   const dayStart = new Date(`${date}T${String(START_HOUR).padStart(2, '0')}:00:00`);
   const dayEnd = new Date(dayStart.getTime() + HOURS * 3600_000);
@@ -68,16 +80,103 @@ export function ReservationsPage() {
         <Button variant="ghost" onClick={() => setDate(isoDate())}>
           Heute
         </Button>
-        <span className="ml-2 text-lg font-semibold text-slate-700">{fmtWeekdayDate(date)}</span>
+        <span className="ml-2 text-lg font-semibold text-slate-200">{fmtWeekdayDate(date)}</span>
+        <div className="relative ml-auto w-full sm:w-80">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+          <input
+            className="input pl-10 pr-11"
+            placeholder="Name oder Telefon suchen …"
+            aria-label="Reservierungen nach Name suchen"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => e.key === 'Escape' && setSearch('')}
+          />
+          {search && (
+            <button
+              className="absolute right-1 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 hover:bg-white/10 hover:text-white"
+              onClick={() => setSearch('')}
+              aria-label="Suche löschen"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          )}
+        </div>
       </div>
 
-      <div className="card overflow-x-auto">
+      {term && (
+        <section className="card mb-4 overflow-x-auto" aria-label="Suchergebnisse">
+          <div className="flex items-center justify-between gap-3 border-b border-white/10 px-4 py-3">
+            <h2 className="font-bold">
+              Künftige Reservierungen für „{term}“
+              {found && <span className="ml-2 font-normal text-slate-400">({found.length})</span>}
+            </h2>
+            <Button size="sm" variant="ghost" icon={<X className="h-4 w-4" />} onClick={() => setSearch('')}>
+              Schließen
+            </Button>
+          </div>
+          {!found ? (
+            searching && <Loading />
+          ) : found.length === 0 ? (
+            <p className="px-4 py-6 text-center text-slate-400">Keine künftigen Reservierungen gefunden.</p>
+          ) : (
+            <table className="table-std">
+              <thead>
+                <tr>
+                  <th>Datum</th>
+                  <th>Zeit</th>
+                  <th>Tisch</th>
+                  <th>Name</th>
+                  <th>Personen</th>
+                  <th>Telefon</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {found.map((r) => (
+                  <tr
+                    key={r.id}
+                    className="cursor-pointer"
+                    title="Reservierung öffnen"
+                    onClick={() => {
+                      const day = isoDate(new Date(r.starts_at));
+                      setDate(day);
+                      setDialog({ ...r, date: day });
+                    }}
+                  >
+                    <td className="num whitespace-nowrap font-semibold">
+                      {new Date(r.starts_at).toLocaleDateString('de-AT', { weekday: 'short', timeZone: TZ })} {fmtDate(r.starts_at)}
+                    </td>
+                    <td className="num whitespace-nowrap">
+                      {fmtTime(r.starts_at)}–{fmtTime(r.ends_at)}
+                    </td>
+                    <td>
+                      {r.table_number} <span className="text-slate-400">({r.type_name})</span>
+                    </td>
+                    <td className="font-medium">
+                      {r.customer_name}
+                      {r.member_name && r.member_name !== r.customer_name && <span className="ml-1 text-slate-400">· {r.member_name}</span>}
+                    </td>
+                    <td>{r.persons}</td>
+                    <td>{r.phone}</td>
+                    <td>
+                      <Badge color={statusInfo[r.status].color}>{statusInfo[r.status].label}</Badge>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </section>
+      )}
+
+      {/* Own scroll area limited to the screen height, so the hour row (and the current room label) stay visible */}
+      <div className="card overflow-auto" style={{ maxHeight: 'max(24rem, calc(100dvh - 15rem))' }}>
         <div className="min-w-[900px]">
-          <div className="flex border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-500">
-            <div className="w-28 shrink-0 px-3 py-2">Tisch</div>
+          <div className="sticky top-0 z-30 flex h-8 items-center border-b border-white/10 bg-[#343e3f] text-xs font-semibold text-slate-400 shadow-md shadow-black/25">
+            <div className="w-28 shrink-0 px-3">Tisch</div>
             <div className="relative flex-1">
               {Array.from({ length: HOURS }, (_, i) => (
-                <span key={i} className="absolute top-2 -translate-x-1/2" style={{ left: `${(i / HOURS) * 100}%` }}>
+                <span key={i} className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2" style={{ left: `${(i / HOURS) * 100}%` }}>
                   {String((START_HOUR + i) % 24).padStart(2, '0')}
                 </span>
               ))}
@@ -85,15 +184,15 @@ export function ReservationsPage() {
           </div>
           {tablesByRoom.map(({ room, tables }) => (
             <div key={room.id}>
-              <div className="bg-brand-50 px-3 py-1 text-sm font-bold text-brand-800">{room.name}</div>
+              <div className="sticky top-8 z-[25] bg-[#414a4b] px-3 py-1 text-sm font-bold text-brand-200">{room.name}</div>
               {tables.map((t) => (
-                <div key={t.id} className="flex border-b border-slate-100">
+                <div key={t.id} className="flex border-b border-white/5">
                   <div className="flex w-28 shrink-0 items-center gap-2 px-3 py-1">
                     <span className="num text-lg font-black">{t.number}</span>
-                    <span className={clsx('text-xs font-semibold', t.kind === 'snooker' ? 'text-emerald-700' : 'text-sky-700')}>{t.type_name}</span>
+                    <span className={clsx('text-xs font-semibold', t.kind === 'snooker' ? 'text-emerald-300' : 'text-sky-300')}>{t.type_name}</span>
                   </div>
                   <div
-                    className="relative h-12 flex-1 cursor-pointer hover:bg-slate-50"
+                    className="relative h-12 flex-1 cursor-pointer hover:bg-white/5"
                     onClick={(e) => {
                       const rect = e.currentTarget.getBoundingClientRect();
                       const minutes = Math.floor((((e.clientX - rect.left) / rect.width) * HOURS * 60) / 30) * 30;
@@ -102,7 +201,7 @@ export function ReservationsPage() {
                     }}
                   >
                     {Array.from({ length: HOURS }, (_, i) => (
-                      <span key={i} className="absolute inset-y-0 border-l border-slate-100" style={{ left: `${(i / HOURS) * 100}%` }} />
+                      <span key={i} className="absolute inset-y-0 border-l border-white/5" style={{ left: `${(i / HOURS) * 100}%` }} />
                     ))}
                     {nowPct !== null && <span className="absolute inset-y-0 z-10 w-0.5 bg-red-500" style={{ left: `${nowPct}%` }} />}
                     {active
@@ -115,13 +214,21 @@ export function ReservationsPage() {
                             setDialog({ ...r, date: isoDate(new Date(r.starts_at)) });
                           }}
                           className={clsx(
-                            'absolute inset-y-1 z-20 overflow-hidden rounded-md px-2 text-left text-xs font-semibold text-white shadow',
-                            r.status === 'checked_in' ? 'bg-emerald-600' : 'bg-violet-600 hover:bg-violet-700',
+                            'absolute inset-y-1 z-20 overflow-hidden rounded-md px-2 text-left text-xs font-semibold text-white shadow transition hover:brightness-110',
+                            r.status === 'checked_in' && 'ring-2 ring-inset ring-white/75',
                           )}
-                          style={{ left: `${pct(r.starts_at)}%`, width: `${Math.max(2, pct(r.ends_at) - pct(r.starts_at))}%` }}
-                          title={`${r.customer_name} ${fmtTime(r.starts_at)}–${fmtTime(r.ends_at)}`}
+                          // colour = table kind (same cloth colours as the floor plan); checked in = white frame + tick
+                          style={{
+                            left: `${pct(r.starts_at)}%`,
+                            width: `${Math.max(2, pct(r.ends_at) - pct(r.starts_at))}%`,
+                            background: `linear-gradient(180deg, ${CLOTH[t.kind][0]}, ${CLOTH[t.kind][1]})`,
+                          }}
+                          title={`${r.customer_name} ${fmtTime(r.starts_at)}–${fmtTime(r.ends_at)} · ${statusInfo[r.status].label}`}
                         >
-                          <div className="truncate">{r.customer_name}</div>
+                          <div className="flex items-center gap-1 truncate">
+                            {r.status === 'checked_in' && <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-label="Eingecheckt" />}
+                            <span className="truncate">{r.customer_name}</span>
+                          </div>
                           <div className="truncate font-normal opacity-90">
                             {fmtTime(r.starts_at)}–{fmtTime(r.ends_at)} · {r.persons} P.
                           </div>
@@ -133,6 +240,18 @@ export function ReservationsPage() {
             </div>
           ))}
         </div>
+      </div>
+
+      <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1 px-1 text-sm text-slate-400" aria-label="Legende">
+        {(['pool', 'snooker'] as const).map((k) => (
+          <span key={k} className="flex items-center gap-1.5">
+            <span className="h-3 w-5 rounded-sm" style={{ background: `linear-gradient(180deg, ${CLOTH[k][0]}, ${CLOTH[k][1]})` }} />
+            {k === 'pool' ? 'Pool' : 'Snooker'}
+          </span>
+        ))}
+        <span className="flex items-center gap-1.5">
+          <CheckCircle2 className="h-4 w-4 text-white" /> mit weißem Rahmen = eingecheckt
+        </span>
       </div>
 
       <h2 className="mb-2 mt-6 text-lg font-bold">Liste</h2>
@@ -152,7 +271,7 @@ export function ReservationsPage() {
           <tbody>
             {(list ?? []).length === 0 && (
               <tr>
-                <td colSpan={7} className="py-6 text-center text-slate-500">
+                <td colSpan={7} className="py-6 text-center text-slate-400">
                   Keine Reservierungen an diesem Tag.
                 </td>
               </tr>
@@ -163,7 +282,7 @@ export function ReservationsPage() {
                   {fmtTime(r.starts_at)}–{fmtTime(r.ends_at)}
                 </td>
                 <td>
-                  {r.table_number} <span className="text-slate-500">({r.type_name})</span>
+                  {r.table_number} <span className="text-slate-400">({r.type_name})</span>
                 </td>
                 <td>{r.member_name ?? r.customer_name}</td>
                 <td>{r.persons}</td>
@@ -263,7 +382,7 @@ export function ReservationDialog({ initial, onClose }: { initial: DialogInit; o
         <>
           {editing && initial.status === 'booked' && (
             <>
-              <Button variant="ghost" className="mr-auto text-red-700" onClick={() => setStatus.mutate('cancelled')}>
+              <Button variant="ghost" className="mr-auto text-red-400 hover:bg-red-500/15 hover:text-red-300" onClick={() => setStatus.mutate('cancelled')}>
                 Stornieren
               </Button>
               <Button variant="ghost" onClick={() => setStatus.mutate('no_show')}>
@@ -328,7 +447,7 @@ export function ReservationDialog({ initial, onClose }: { initial: DialogInit; o
               Mitglied …
             </Button>
           </div>
-          {memberId && <span className="mt-1 block text-xs font-semibold text-emerald-700">Mitglied verknüpft</span>}
+          {memberId && <span className="mt-1 block text-xs font-semibold text-emerald-300">Mitglied verknüpft</span>}
         </Field>
         <Field label={<span className="flex items-center gap-1"><Phone className="h-4 w-4" /> Telefon</span>}>
           <input className="input" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />

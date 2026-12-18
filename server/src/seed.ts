@@ -9,9 +9,10 @@ export async function seedIfEmpty(): Promise<void> {
 
   await tx(async (c) => {
     const adminPw = process.env.ADMIN_PASSWORD || 'admin';
+    const thekePw = process.env.THEKE_PASSWORD || 'theke';
     await c.query(`INSERT INTO users (username, display_name, password_hash, role) VALUES ($1,$2,$3,'admin'), ($4,$5,$6,'desk')`, [
       'admin', 'Administrator', hashPassword(adminPw),
-      'theke', 'Theke', hashPassword('theke'),
+      'theke', 'Theke', hashPassword(thekePw),
     ]);
 
     for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) {

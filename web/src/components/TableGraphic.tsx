@@ -11,7 +11,8 @@ export const TABLE_DIMS = {
 /** Width of a table on the floor plan in percent of the canvas width */
 export const TABLE_WIDTH_PCT = { pool: 10.5, snooker: 10.5 * (387 / 284) } as const;
 
-const CLOTH = { pool: ['#2f7fd0', '#1b5598'], snooker: ['#2a9a52', '#17673a'] } as const;
+/** Cloth colours [light, dark]; also used for reservation bars so a table kind looks the same everywhere */
+export const CLOTH = { pool: ['#2f7fd0', '#1b5598'], snooker: ['#2a9a52', '#17673a'] } as const;
 const RING = { free: null, busy: '#f59e0b', reserved: '#a78bfa', inactive: null } as const;
 
 function TableGraphicImpl({ kind, status, selected, id }: { kind: 'pool' | 'snooker'; status: TableStatus; selected?: boolean; id: string | number }) {

@@ -42,7 +42,7 @@ export function MembersPage() {
       </PageHeader>
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <div className="relative min-w-[260px] flex-1">
-          <Search className="absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+          <Search className="absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-500" />
           <input className="input pl-10" placeholder="Name, Nummer, Telefon, Club …" value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
         <select className="input w-auto" value={clubId} onChange={(e) => setClubId(e.target.value ? Number(e.target.value) : '')}>
@@ -62,13 +62,13 @@ export function MembersPage() {
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
           {members.map((m) => (
-            <button key={m.id} onClick={() => setEditing(m.id)} className="card flex items-center gap-3 p-3 text-left transition hover:border-brand-300 hover:shadow">
+            <button key={m.id} onClick={() => setEditing(m.id)} className="card card-link flex items-center gap-3 p-3 text-left">
               <MemberAvatar member={m} size={72} />
               <div className="min-w-0 flex-1">
                 <div className="truncate text-[17px] font-bold">
                   {m.first_name} {m.last_name}
                 </div>
-                <div className="truncate text-sm text-slate-500">
+                <div className="truncate text-sm text-slate-400">
                   {m.member_no && `${m.member_no} · `}
                   {m.club_name ?? 'kein Club'}
                 </div>
@@ -77,7 +77,7 @@ export function MembersPage() {
                     <span className="h-2 w-2 rounded-full" style={{ background: m.category_color }} />
                     {m.category_name}
                   </Badge>
-                  <span className="flex items-center gap-1 text-sm font-semibold text-amber-700">
+                  <span className="flex items-center gap-1 text-sm font-semibold text-amber-300">
                     <Star className="h-4 w-4" /> {m.bonus_points}
                   </span>
                   {!m.active && <Badge color="red">inaktiv</Badge>}
@@ -185,7 +185,7 @@ export function MemberDialog({ id, onClose }: { id: number | null; onClose: () =
               { value: 'besuche', label: 'Besuche' },
             ]}
           />
-          <div className="text-sm text-slate-500">
+          <div className="text-sm text-slate-400">
             {detail!.totals.visits} Besuche · {fmtDuration(detail!.totals.minutes)} · {euro(detail!.totals.revenue)}
           </div>
         </div>
@@ -255,13 +255,13 @@ export function MemberDialog({ id, onClose }: { id: number | null; onClose: () =
       {tab === 'bonus' && detail && (
         <div>
           <div className="mb-4 grid gap-3 sm:grid-cols-3">
-            <div className="rounded-xl bg-amber-50 p-4">
-              <div className="text-sm text-amber-800">Punktestand</div>
-              <div className="num text-3xl font-black text-amber-900">{detail.bonus_points}</div>
+            <div className="rounded-xl bg-amber-500/10 p-4">
+              <div className="text-sm text-amber-200">Punktestand</div>
+              <div className="num text-3xl font-black text-amber-200">{detail.bonus_points}</div>
             </div>
-            <div className="rounded-xl bg-emerald-50 p-4 sm:col-span-2">
-              <div className="text-sm text-emerald-800">Einlösbar</div>
-              <div className="text-xl font-bold text-emerald-900">
+            <div className="rounded-xl bg-emerald-500/10 p-4 sm:col-span-2">
+              <div className="text-sm text-emerald-200">Einlösbar</div>
+              <div className="text-xl font-bold text-emerald-200">
                 {detail.rewardsAvailable > 0
                   ? `${detail.rewardsAvailable} × ${config.settings.bonus.redeemMinutes} Freiminuten`
                   : `Noch ${config.settings.bonus.redeemThresholdPoints - (detail.bonus_points % config.settings.bonus.redeemThresholdPoints)} Punkte bis zur nächsten Belohnung`}
@@ -269,7 +269,7 @@ export function MemberDialog({ id, onClose }: { id: number | null; onClose: () =
             </div>
           </div>
           {isAdmin && (
-            <div className="mb-4 flex flex-wrap items-end gap-2 rounded-xl border border-slate-200 p-3">
+            <div className="mb-4 flex flex-wrap items-end gap-2 rounded-xl border border-white/10 p-3">
               <Field label="Punkte (+/−)" className="w-32">
                 <input className="input" type="number" value={adjust.points} onChange={(e) => setAdjust({ ...adjust, points: e.target.value })} />
               </Field>
@@ -301,10 +301,10 @@ export function MemberDialog({ id, onClose }: { id: number | null; onClose: () =
                   </td>
                   <td>
                     {b.note}
-                    {b.receipt_no && <span className="text-slate-500"> · Beleg {b.receipt_no}</span>}
-                    {b.created_by_name && <span className="text-slate-500"> · {b.created_by_name}</span>}
+                    {b.receipt_no && <span className="text-slate-400"> · Beleg {b.receipt_no}</span>}
+                    {b.created_by_name && <span className="text-slate-400"> · {b.created_by_name}</span>}
                   </td>
-                  <td className={`num text-right font-bold ${b.points < 0 ? 'text-red-600' : 'text-emerald-700'}`}>
+                  <td className={`num text-right font-bold ${b.points < 0 ? 'text-red-400' : 'text-emerald-300'}`}>
                     {b.points > 0 ? '+' : ''}
                     {b.points}
                   </td>
@@ -312,7 +312,7 @@ export function MemberDialog({ id, onClose }: { id: number | null; onClose: () =
               ))}
               {detail.bonusHistory.length === 0 && (
                 <tr>
-                  <td colSpan={4} className="py-4 text-center text-slate-500">
+                  <td colSpan={4} className="py-4 text-center text-slate-400">
                     Noch keine Punkte.
                   </td>
                 </tr>
@@ -347,7 +347,7 @@ export function MemberDialog({ id, onClose }: { id: number | null; onClose: () =
             ))}
             {detail.sessions.length === 0 && (
               <tr>
-                <td colSpan={5} className="py-4 text-center text-slate-500">
+                <td colSpan={5} className="py-4 text-center text-slate-400">
                   Noch keine Besuche.
                 </td>
               </tr>

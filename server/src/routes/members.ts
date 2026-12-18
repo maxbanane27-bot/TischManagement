@@ -164,15 +164,25 @@ export default async function memberRoutes(app: FastifyInstance) {
 
   app.get('/api/clubs/:id', { preHandler: requireUser }, async (req) => {
     const { id } = parse(idParam, req.params);
+    // optional year filter for the totals (by business date); without it the totals cover all time
+    const { year } = parse(z.object({ year: z.preprocess((v) => (v === '' ? undefined : v), z.coerce.number().int().min(2000).max(2100).optional()) }), req.query);
     const club = await one('SELECT * FROM clubs WHERE id = $1', [id]);
     if (!club) throw new HttpError(404, 'Club nicht gefunden');
     const members = await q(`${MEMBER_LIST} WHERE m.club_id = $1 ORDER BY bonus_points DESC, m.last_name`, [id]);
     const totals = await one(
       `SELECT count(s.id)::int AS visits, coalesce(sum(s.billed_minutes), 0)::int AS minutes, coalesce(sum(s.total_cents), 0)::int AS revenue
-       FROM sessions s JOIN members m ON m.id = s.member_id WHERE m.club_id = $1 AND s.status = 'finished'`,
-      [id],
+       FROM sessions s JOIN members m ON m.id = s.member_id
+       WHERE m.club_id = $1 AND s.status = 'finished' AND ($2::int IS NULL OR extract(year FROM s.business_date) = $2::int)`,
+      [id, year ?? null],
     );
-    return { ...club, members, totals };
+    const years = (
+      await q<{ y: number }>(
+        `SELECT DISTINCT extract(year FROM s.business_date)::int AS y FROM sessions s JOIN members m ON m.id = s.member_id
+         WHERE m.club_id = $1 AND s.status = 'finished' ORDER BY y DESC`,
+        [id],
+      )
+    ).map((r) => r.y);
+    return { ...club, members, totals, years, year: year ?? null };
   });
 
   app.post('/api/clubs', { preHandler: requireAdmin }, async (req) => {

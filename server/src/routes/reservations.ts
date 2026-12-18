@@ -49,6 +49,26 @@ export default async function reservationRoutes(app: FastifyInstance) {
     );
   });
 
+  /** Upcoming (not yet ended) reservations matching a name, member name or phone number */
+  app.get('/api/reservations/search', async (req) => {
+    const f = parse(z.object({ q: z.string().trim().min(1, 'Suchbegriff fehlt').max(100) }), req.query);
+    const pattern = `%${f.q.toLowerCase().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    return q(
+      `SELECT r.*, bt.number AS table_number, bt.room_id, tt.name AS type_name, u.display_name AS created_by_name,
+              CASE WHEN m.id IS NULL THEN NULL ELSE m.first_name || ' ' || m.last_name END AS member_name
+       FROM reservations r
+       JOIN billiard_tables bt ON bt.id = r.table_id
+       JOIN table_types tt ON tt.id = bt.table_type_id
+       LEFT JOIN members m ON m.id = r.member_id
+       LEFT JOIN users u ON u.id = r.created_by
+       WHERE r.ends_at > now() AND r.status IN ('booked', 'checked_in')
+         AND (lower(r.customer_name) LIKE $1 OR lower(coalesce(m.first_name || ' ' || m.last_name, '')) LIKE $1 OR coalesce(r.phone, '') LIKE $1)
+       ORDER BY r.starts_at, bt.number
+       LIMIT 200`,
+      [pattern],
+    );
+  });
+
   app.post('/api/reservations', async (req) => {
     const b = parse(body, req.body);
     await assertNoOverlap(b.tableId, b.startsAt, b.endsAt);

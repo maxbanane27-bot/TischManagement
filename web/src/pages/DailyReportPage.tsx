@@ -89,14 +89,14 @@ export function DailyReportPage() {
         <Button onClick={() => day && setDate(addDays(day, 1))} aria-label="Nächster Tag">
           <ChevronRight className="h-5 w-5" />
         </Button>
-        {day && <span className="ml-2 text-lg font-semibold text-slate-700">{fmtWeekdayDate(day)}</span>}
+        {day && <span className="ml-2 text-lg font-semibold text-slate-200">{fmtWeekdayDate(day)}</span>}
       </div>
       {!data ? (
         <Loading />
       ) : (
         <>
           {data.running > 0 && (
-            <div className="mb-4 flex items-center gap-2 rounded-xl bg-amber-50 p-3 font-medium text-amber-900">
+            <div className="mb-4 flex items-center gap-2 rounded-xl bg-amber-500/10 p-3 font-medium text-amber-200">
               <AlertTriangle className="h-5 w-5" /> Achtung: {data.running} Tisch(e) laufen noch und sind in diesem Abschluss nicht enthalten.
             </div>
           )}
@@ -114,8 +114,9 @@ export function DailyReportPage() {
             <Breakdown title="Nach Kundenkategorie" rows={data.byCategory} showMinutes />
             <Breakdown title="Zubehör" rows={data.byItem} countLabel="Stk." />
           </div>
-          <div className="card overflow-x-auto">
-            <table className="table-std">
+          {/* own scroll area: once scrolled into view it fills the screen, and the column headers stay visible */}
+          <div className="card overflow-auto" style={{ maxHeight: 'max(24rem, calc(100dvh - 8rem))' }}>
+            <table className="table-std table-sticky">
               <thead>
                 <tr>
                   <th>Beleg</th>
@@ -134,13 +135,13 @@ export function DailyReportPage() {
               <tbody>
                 {data.sessions.length === 0 && (
                   <tr>
-                    <td colSpan={11} className="py-6 text-center text-slate-500">
+                    <td colSpan={11} className="py-6 text-center text-slate-400">
                       Keine Buchungen an diesem Tag.
                     </td>
                   </tr>
                 )}
                 {data.sessions.map((s) => (
-                  <tr key={s.id} className={s.status === 'cancelled' ? 'bg-red-50/50' : undefined}>
+                  <tr key={s.id} className={s.status === 'cancelled' ? 'bg-red-500/10' : undefined}>
                     <td className="num font-semibold">{s.receipt_no ?? '–'}</td>
                     <td className="num whitespace-nowrap">
                       {fmtTime(s.started_at)}–{fmtTime(s.ended_at)}
@@ -148,7 +149,7 @@ export function DailyReportPage() {
                     <td>{s.segments.map((sg) => sg.table).join(' → ')}</td>
                     <td>
                       {s.member_name ?? s.customer_name ?? '–'}
-                      <div className="text-xs text-slate-500">{s.category_name}</div>
+                      <div className="text-xs text-slate-400">{s.category_name}</div>
                     </td>
                     <td>{s.persons}</td>
                     <td>{s.billed_minutes}</td>
@@ -176,10 +177,10 @@ export function DailyReportPage() {
 
 function Kpi({ label, value, sub, strong }: { label: string; value: string; sub?: string; strong?: boolean }) {
   return (
-    <div className={strong ? 'rounded-xl bg-brand-900 p-4 text-white' : 'card p-4'}>
-      <div className={strong ? 'text-sm text-white/70' : 'text-sm text-slate-500'}>{label}</div>
+    <div className={strong ? 'rounded-xl bg-gold-500/15 p-4 text-white ring-1 ring-gold-500/40' : 'card p-4'}>
+      <div className={strong ? 'text-sm text-white/70' : 'text-sm text-slate-400'}>{label}</div>
       <div className="num text-2xl font-black">{value}</div>
-      {sub && <div className={strong ? 'text-sm text-white/70' : 'text-sm text-slate-500'}>{sub}</div>}
+      {sub && <div className={strong ? 'text-sm text-white/70' : 'text-sm text-slate-400'}>{sub}</div>}
     </div>
   );
 }
@@ -189,14 +190,14 @@ function Breakdown({ title, rows, showMinutes, countLabel = 'Buchungen' }: { tit
     <div className="card p-4">
       <h3 className="mb-2 font-bold">{title}</h3>
       {rows.length === 0 ? (
-        <p className="text-sm text-slate-500">–</p>
+        <p className="text-sm text-slate-400">–</p>
       ) : (
         <table className="w-full text-sm">
           <tbody>
             {rows.map((r) => (
-              <tr key={r.key} className="border-b border-slate-100 last:border-0">
+              <tr key={r.key} className="border-b border-white/5 last:border-0">
                 <td className="py-1.5">{r.key}</td>
-                <td className="py-1.5 text-slate-500">
+                <td className="py-1.5 text-slate-400">
                   {r.count} {countLabel}
                   {showMinutes && r.minutes !== undefined && ` · ${fmtDuration(r.minutes)}`}
                 </td>
