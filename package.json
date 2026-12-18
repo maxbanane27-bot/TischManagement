@@ -1,0 +1,13 @@
+{
+  "name": "tischmanagement",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Tischverwaltung für Pool-Billard und Snooker - Patrick's Rankweil",
+  "workspaces": ["server", "web"],
+  "scripts": {
+    "dev:server": "npm run dev -w server",
+    "dev:web": "npm run dev -w web",
+    "build": "npm run build -w web && npm run build -w server",
+    "test": "npm test -w server"
+  }
+}

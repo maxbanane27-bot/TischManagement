@@ -1,0 +1,59 @@
+# Patricks Tischverwaltung - start with:  docker compose up -d --build
+# Then open http://localhost:8080 (or http://<IP of this computer>:8080 from other PCs/tablets in the network)
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: tisch
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-tisch}
+      POSTGRES_DB: tisch
+      TZ: ${TZ:-Europe/Vienna}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tisch -d tisch"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  app:
+    build: .
+    image: tischmanagement:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://tisch:${DB_PASSWORD:-tisch}@db:5432/tisch
+      JWT_SECRET: ${JWT_SECRET:?Bitte JWT_SECRET in der Datei .env setzen (siehe .env.example)}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin}
+      TZ: ${TZ:-Europe/Vienna}
+    ports:
+      - "${APP_PORT:-8080}:8080"
+
+  # Daily database backup into ./backups (kept for 60 days)
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    # write backup files as the normal Linux user (see BACKUP_UID in .env.example)
+    user: "${BACKUP_UID:-1000}:${BACKUP_GID:-1000}"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${DB_PASSWORD:-tisch}
+      TZ: ${TZ:-Europe/Vienna}
+    volumes:
+      - ./backups:/backups
+    entrypoint: >
+      sh -c 'while true; do
+        f=/backups/tisch-$$(date +%Y-%m-%d_%H%M).sql.gz;
+        pg_dump -h db -U tisch -d tisch | gzip > "$$f" && echo "Backup erstellt: $$f";
+        find /backups -name "tisch-*.sql.gz" -mtime +60 -delete;
+        sleep 86400;
+      done'
+
+volumes:
+  db-data:
