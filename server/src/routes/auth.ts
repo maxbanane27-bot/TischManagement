@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { one, q } from '../db.js';
-import { COOKIE_NAME, hashPassword, loadUser, makeSessionValue, requireUser, SESSION_HOURS, verifyPassword } from '../auth.js';
+import { COOKIE_NAME, hashPassword, loadUser, makeSessionValue, requireUser, Role, sessionHours, verifyPassword } from '../auth.js';
 import { HttpError } from '../sessions.js';
 import { parse } from '../util.js';
 
@@ -14,7 +14,7 @@ export default async function authRoutes(app: FastifyInstance) {
     const f = failed.get(key);
     if (f && f.until > Date.now()) throw new HttpError(429, 'Zu viele Fehlversuche – bitte eine Minute warten');
 
-    const user = await one<{ id: number; password_hash: string; username: string; display_name: string; role: string }>(
+    const user = await one<{ id: number; password_hash: string; username: string; display_name: string; role: Role }>(
       'SELECT id, password_hash, username, display_name, role FROM users WHERE lower(username) = lower($1) AND active',
       [b.username],
     );
@@ -24,12 +24,12 @@ export default async function authRoutes(app: FastifyInstance) {
       throw new HttpError(401, 'Benutzername oder Passwort falsch');
     }
     failed.delete(key);
-    reply.setCookie(COOKIE_NAME, makeSessionValue(user.id), {
+    reply.setCookie(COOKIE_NAME, makeSessionValue(user.id, user.role), {
       path: '/',
       httpOnly: true,
       sameSite: 'strict',
       signed: true,
-      maxAge: SESSION_HOURS * 3600,
+      maxAge: sessionHours(user.role) * 3600,
     });
     return { id: user.id, username: user.username, display_name: user.display_name, role: user.role };
   });

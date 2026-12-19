@@ -23,7 +23,6 @@ export default function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/kundenanzeige" element={<CustomerDisplayPage />} />
         <Route path="*" element={<Authenticated />} />
       </Routes>
     </BrowserRouter>
@@ -33,8 +32,10 @@ export default function App() {
 function Authenticated() {
   const { user, loading } = useAuth();
   const connected = useLiveUpdates(!!user);
+  const { pathname } = useLocation();
   if (loading) return <Loading />;
   if (!user) return <LoginPage />;
+  if (user.role === 'display' || pathname === '/kundenanzeige') return <CustomerDisplayPage />;
   const admin = user.role === 'admin';
   return (
     <div className="flex h-full flex-col">

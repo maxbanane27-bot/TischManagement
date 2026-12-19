@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { Banknote, CheckCircle2, CreditCard, MonitorSmartphone, Printer, Star, Users, X } from 'lucide-react';
@@ -8,7 +8,7 @@ import type { Config, SessionDetail } from '../lib/types';
 import { BillView } from './BillView';
 import { Button, Spinner, Stepper, Toggle, useErrorToast, useEscape } from './ui';
 import { printReceipt } from './Receipt';
-import { openCustomerDisplay, showOnCustomerDisplay } from '../lib/customerDisplay';
+import { openCustomerDisplay, useCustomerDisplay } from '../lib/customerDisplay';
 
 const AUTO_PRINT_KEY = 'tm-auto-print';
 
@@ -29,10 +29,7 @@ export function CheckoutScreen({ sessionId, tableNumber, config, onClose }: { se
     enabled: !paid,
   });
 
-  useEffect(() => {
-    if (detail && !paid) showOnCustomerDisplay({ type: 'bill', title: `Tisch ${tableNumber}`, detail, interim: false });
-  }, [detail, paid, tableNumber]);
-  useEffect(() => () => showOnCustomerDisplay({ type: 'idle' }), []);
+  useCustomerDisplay(paid ? undefined : detail, 'bill', rewards);
 
   const pay = useMutation({
     mutationFn: (paymentMethod: 'bar' | 'karte') => api.post<SessionDetail>(`/api/sessions/${sessionId}/checkout`, { paymentMethod, bonusRewards: rewards }),
@@ -40,14 +37,6 @@ export function CheckoutScreen({ sessionId, tableNumber, config, onClose }: { se
       setPaid(d);
       qc.invalidateQueries({ queryKey: ['floor'] });
       qc.invalidateQueries({ queryKey: ['recent'] });
-      showOnCustomerDisplay({
-        type: 'paid',
-        title: `Tisch ${tableNumber}`,
-        totalCents: d.bill.totalCents,
-        method: d.session.payment_method ?? '',
-        pointsEarned: d.session.bonus_points_earned ?? 0,
-        balance: d.session.member_id ? d.bonus.balance : null,
-      });
       if (autoPrint) printReceipt(d, config.settings.business, 'receipt');
     },
     onError,

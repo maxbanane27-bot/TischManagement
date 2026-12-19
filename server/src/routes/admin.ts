@@ -267,7 +267,7 @@ export default async function adminRoutes(app: FastifyInstance) {
     const userBody = z.object({
       username: z.string().trim().min(2).max(40).regex(/^[a-zA-Z0-9._-]+$/, 'Nur Buchstaben, Ziffern, . _ -'),
       displayName: z.string().trim().min(1).max(80),
-      role: z.enum(['admin', 'desk']),
+      role: z.enum(['admin', 'desk', 'display']),
       active: z.boolean().default(true),
       password: z.string().min(4, 'Passwort zu kurz (min. 4 Zeichen)').max(200).optional(),
     });
@@ -286,6 +286,11 @@ export default async function adminRoutes(app: FastifyInstance) {
       const { id } = parse(idParam, req.params);
       const b = parse(userBody, req.body);
       if (id === req.user!.id && (b.role !== 'admin' || !b.active)) throw new HttpError(400, 'Sie können sich nicht selbst die Admin-Rechte entziehen');
+      // a front screen stays logged in for a year - that login must never turn into a staff login
+      const current = await one<{ role: string }>('SELECT role FROM users WHERE id = $1', [id]);
+      if (current && current.role !== b.role && (current.role === 'display' || b.role === 'display')) {
+        throw new HttpError(400, 'Die Rolle „Kundenbildschirm“ kann nicht geändert werden – bitte einen eigenen Benutzer anlegen');
+      }
       await q('UPDATE users SET username = $2, display_name = $3, role = $4, active = $5 WHERE id = $1', [id, b.username, b.displayName, b.role, b.active]).catch(fkViolation);
       if (b.password) await q('UPDATE users SET password_hash = $2 WHERE id = $1', [id, hashPassword(b.password)]);
       return { id };

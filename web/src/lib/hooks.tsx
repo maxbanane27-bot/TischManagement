@@ -45,12 +45,13 @@ export const useIsAdmin = () => useAuth().user?.role === 'admin';
 // ---------------------------------------------------------------- Live updates (Server-Sent Events)
 
 const topicQueries: Record<string, string[]> = {
-  floor: ['floor', 'session', 'recent'],
+  floor: ['floor', 'session', 'recent', 'display'],
   sessions: ['receipts', 'daily', 'stats', 'recent', 'member'],
   reservations: ['reservations', 'floor'],
   members: ['members', 'member', 'clubs', 'club'],
   clubs: ['clubs', 'club', 'config'],
-  config: ['config', 'floor', 'opening'],
+  config: ['config', 'floor', 'opening', 'display'],
+  display: ['display'],
 };
 
 export function useLiveUpdates(enabled: boolean) {

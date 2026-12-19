@@ -1,4 +1,5 @@
-import { one, tx } from './db.js';
+import crypto from 'node:crypto';
+import { one, q, tx } from './db.js';
 import { hashPassword } from './auth.js';
 import { DEFAULT_SETTINGS } from './settings.js';
 
@@ -99,4 +100,20 @@ export async function seedIfEmpty(): Promise<void> {
       ('2027-01-01', '17:00', '00:00', false, 'Neujahr')`);
   });
   console.log('Datenbank mit Startdaten befüllt (Benutzer: admin / theke).');
+}
+
+/** Login for the customer-facing front screen; also added to databases created before this role existed. */
+export async function ensureDisplayUser(): Promise<void> {
+  const existing = await one(`SELECT 1 FROM users WHERE role = 'display' OR lower(username) = 'frontbildschirm'`);
+  if (existing) return;
+  // no well-known default: without DISPLAY_PASSWORD nobody can log in until an administrator sets a password
+  const password = process.env.DISPLAY_PASSWORD;
+  await q(`INSERT INTO users (username, display_name, password_hash, role) VALUES ('FrontBildschirm', 'Kundenbildschirm', $1, 'display')`, [
+    hashPassword(password || crypto.randomBytes(24).toString('hex')),
+  ]);
+  console.log(
+    password
+      ? 'Benutzer "FrontBildschirm" angelegt (Passwort aus DISPLAY_PASSWORD).'
+      : 'Benutzer "FrontBildschirm" angelegt - bitte unter Verwaltung > Benutzer ein Passwort vergeben.',
+  );
 }

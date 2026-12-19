@@ -3,7 +3,7 @@ import type { FastifyReply } from 'fastify';
 /** Server-Sent Events: notify all open browsers that data changed so they refresh. */
 const clients = new Set<FastifyReply>();
 
-export type ChangeTopic = 'floor' | 'reservations' | 'members' | 'clubs' | 'config' | 'sessions';
+export type ChangeTopic = 'floor' | 'reservations' | 'members' | 'clubs' | 'config' | 'sessions' | 'display';
 
 export function addClient(reply: FastifyReply) {
   clients.add(reply);

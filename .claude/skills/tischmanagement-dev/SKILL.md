@@ -28,6 +28,7 @@ npm workspaces: `server/` and `web/`.
 | Live refresh between desks | `server/src/events.ts` (SSE `broadcast`) ↔ `web/src/lib/hooks.tsx` (`topicQueries`) |
 | Floor plan, table graphics | `web/src/components/FloorPlan.tsx`, `TableGraphic.tsx` |
 | Table side panel + dialogs | `web/src/components/TablePanel.tsx`, `CheckoutScreen.tsx` |
+| Customer screen (login `FrontBildschirm`, `/kundenanzeige`) | `server/src/display.ts` (which desk's bill, in memory), `routes/display.ts`, `web/src/lib/customerDisplay.ts`, `pages/CustomerDisplayPage.tsx`, `.cd-*` in `index.css` |
 | Receipts / printing | `web/src/components/Receipt.tsx`, `web/src/lib/print.ts` (iframe + 80 mm / A4 CSS) |
 | Pages | `web/src/pages/*Page.tsx`, routes in `web/src/App.tsx` |
 | Shared UI (Button, Modal, Stepper, ChoiceGrid, Toast…) | `web/src/components/ui.tsx` |
@@ -40,7 +41,7 @@ npm workspaces: `server/` and `web/`.
 - **Receipt numbers must stay gap-free** (accounting). They come from the `counters` row inside the checkout transaction - never switch to a sequence.
 - **Migrations are append-only.** Add `server/migrations/00N_description.sql`; never edit an applied one (production databases already ran it). Keep seed changes in `seed.ts`, which only runs on an empty DB.
 - **Every mutating endpoint validates with zod via `parse()`** and throws `HttpError(status, 'German message')` for user errors; then calls `broadcast(...topics)` so other desks refresh. If you add a new query key on the web side, map it in `topicQueries` in `hooks.tsx`.
-- **Roles:** `requireUser` (Theke + Admin) vs `requireAdmin` (Verwaltung, Statistik, bonus corrections, user management). The desk team must be able to run the evening without admin rights.
+- **Roles:** `requireUser` (Theke + Admin) vs `requireAdmin` (Verwaltung, Statistik, bonus corrections, user management). `requireLogin` also lets the customer screen (role `display`) in - only for data any customer may see. The desk team must be able to run the evening without admin rights.
 - **Touch first:** interactive elements ≥ 44 px high (`Button` sizes md+), no hover-only functions, keyboard shortcuts as a bonus (see README).
 - **Charts** (Statistik): fixed categorical palette order, one measure per chart (metric toggle instead of dual axis), tooltip + "Tabelle" view on each chart. Load the `dataviz` skill before adding charts.
 - **pg parameter types:** when the same `$n` is used in two contexts (e.g. a column and a `CASE`), cast it (`$3::timestamptz`), otherwise Postgres fails with "inconsistent types deduced for parameter".
@@ -58,7 +59,7 @@ $S/dev.sh down        # stop server, delete the dev DB (do this when finished)
 ```
 
 - The server **auto-reloads** on server changes (`tsx watch`). For UI changes either rebuild (`cd web && npx vite build`, then reload - the server serves `web/dist`) or run `npm run dev:web` (Vite on :5173, proxies `/api` to :8099).
-- Logins on a fresh DB: `admin`/`admin`, `theke`/`theke`.
+- Logins on a fresh DB: `admin`/`admin`, `theke`/`theke`, `FrontBildschirm`/`front` (dev only, `DISPLAY_PASSWORD`).
 - Need data for statistics/reports? `$S/dev.sh psql < $S/seed-history.sql` (dev DB only - it fabricates bookings).
 - Realistic demo data (3 years, 7 clubs, ~25 members, ~150 guests/day, table switches, accessories, bonus, reservations; priced by the app's own `pricing.ts`, gap-free receipts, ~40 s on the Pi):
   `DATABASE_URL=postgres://tisch:tisch@127.0.0.1:55440/tisch TZ=Europe/Vienna npx tsx $S/seed-demo.ts [--wipe] [--years 3] [--guests 150] [--seed 42]`.

@@ -17,7 +17,10 @@ jget() { python3 -c "import json,sys; d=json.load(sys.stdin); print(eval(sys.arg
 
 curl -sf -c "$DIR/admin" "${J[@]}" -d '{"username":"admin","password":"admin"}' "$B/api/auth/login" >/dev/null || fail "admin login"
 curl -sf -c "$DIR/desk" "${J[@]}" -d '{"username":"theke","password":"theke"}' "$B/api/auth/login" >/dev/null || fail "desk login"
+curl -sf -c "$DIR/front" "${J[@]}" -d "{\"username\":\"frontbildschirm\",\"password\":\"${TM_DISPLAY_PASSWORD:-front}\"}" "$B/api/auth/login" >/dev/null || fail "customer screen login"
 ok "logins"
+front() { curl -sf -b "$DIR/front" "$B/api/display" | jget "$1"; }
+DESK=smokedesk01
 
 # two free tables of different type
 read -r POOL SNOOKER < <(curl -sf -b "$DIR/admin" "$B/api/floor" | python3 -c "
@@ -42,10 +45,17 @@ PSQL "update session_segments set ended_at=ended_at-interval '30 min' where sess
 segs=$(curl -sf -b "$DIR/desk" "$B/api/sessions/$SID" | jget "[(s['tableId'], s['minutes']) for s in d['bill']['segments']]")
 echo "     segments: $segs"; ok "table switch keeps time on both tables"
 
-bill=$(curl -sf -b "$DIR/desk" "$B/api/sessions/$SID?bonusRewards=1" | jget "(d['bill']['billedMinutes'], d['bill']['discountCents']>0, d['bill']['totalCents'])")
+curl -sf -b "$DIR/desk" "$B/api/sessions/$SID?bonusRewards=1" >"$DIR/interim"
+bill=$(<"$DIR/interim" jget "(d['bill']['billedMinutes'], d['bill']['discountCents']>0, d['bill']['totalCents'])")
 echo "     interim with 1 reward: $bill"; ok "interim bill"
+NOW=$(<"$DIR/interim" jget "d['serverTime']")   # like the checkout: same point in time = same amount
+curl -sf -b "$DIR/desk" "${J[@]}" -d "{\"action\":\"show\",\"kind\":\"bill\",\"deskId\":\"$DESK\",\"sessionId\":$SID,\"bonusRewards\":1,\"asOf\":\"$NOW\"}" "$B/api/display" >/dev/null || fail "report bill to customer screen"
+[ "$(front "(d['view']['kind'], d['view']['bill']['billedMinutes'], d['view']['bill']['discountCents']>0, d['view']['bill']['totalCents'])")" = "('bill', ${bill#(}" ] || fail "customer screen shows a different bill"
+curl -sf -b "$DIR/front" "$B/api/display" | grep -q Smoke && fail "customer screen must not contain names"
+ok "customer screen shows the same bill, without names"
 res=$(curl -sf -b "$DIR/desk" "${J[@]}" -d '{"paymentMethod":"karte","bonusRewards":1}' "$B/api/sessions/$SID/checkout" | jget "(d['session']['status'], d['session']['receipt_no'], d['session']['bonus_points_redeemed'], d['session']['business_date'])")
 echo "     checkout: $res"; [[ "$res" == *finished* ]] || fail "checkout"; ok "checkout with bonus"
+[ "$(front "d['view']['kind']")" = paid ] || fail "customer screen should say thank you"; ok "customer screen thank-you"
 
 SID2=$(curl -sf -b "$DIR/desk" "${J[@]}" -d "{\"tableId\":$POOL,\"categoryId\":$CAT,\"persons\":1}" "$B/api/sessions" | jget "d['session']['id']")
 REASON=$(curl -sf -b "$DIR/admin" "$B/api/config" | jget "d['cancelReasons'][0]['id']")
@@ -58,5 +68,10 @@ curl -sf -b "$DIR/desk" "$B/api/receipts?search=Smoke" | jget "len(d)" >/dev/nul
 curl -sf -b "$DIR/admin" "$B/api/stats?from=$TODAY&to=$TODAY" >/dev/null || fail "stats"; ok "statistics"
 [ "$(curl -s -o /dev/null -w '%{http_code}' -b "$DIR/desk" "$B/api/stats?from=$TODAY&to=$TODAY")" = 403 ] || fail "desk must not see stats"
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$B/api/floor")" = 401 ] || fail "anonymous must get 401"
+for p in floor config members receipts "sessions/$SID" "reports/daily?date=$TODAY" admin/users; do
+  [ "$(curl -s -o /dev/null -w '%{http_code}' -b "$DIR/front" "$B/api/$p")" = 403 ] || fail "customer screen must not read /api/$p"
+done
+[ "$(curl -s -o /dev/null -w '%{http_code}' -b "$DIR/front" "${J[@]}" -d "{\"action\":\"clear\",\"deskId\":\"$DESK\"}" "$B/api/display")" = 403 ] || fail "customer screen must not write"
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$B/api/display")" = 401 ] || fail "anonymous must not read the customer screen"
 ok "role checks"
 echo "SMOKE TEST PASSED"

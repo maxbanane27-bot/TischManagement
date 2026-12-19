@@ -5,14 +5,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { migrate, waitForDb } from './db.js';
-import { seedIfEmpty } from './seed.js';
-import { requireUser } from './auth.js';
+import { ensureDisplayUser, seedIfEmpty } from './seed.js';
+import { requireLogin } from './auth.js';
 import { addClient } from './events.js';
 import { HttpError } from './sessions.js';
 import authRoutes from './routes/auth.js';
 import floorRoutes from './routes/floor.js';
 import memberRoutes from './routes/members.js';
 import reservationRoutes from './routes/reservations.js';
+import displayRoutes from './routes/display.js';
 import adminRoutes from './routes/admin.js';
 import reportRoutes from './routes/reports.js';
 
@@ -41,7 +42,7 @@ app.setErrorHandler((err: any, _req, reply) => {
 app.get('/api/health', async () => ({ ok: true }));
 
 /** Live update channel for all open browser windows */
-app.get('/api/events', { preHandler: requireUser }, (req, reply) => {
+app.get('/api/events', { preHandler: requireLogin }, (req, reply) => {
   reply.raw.writeHead(200, {
     'Content-Type': 'text/event-stream',
     'Cache-Control': 'no-cache',
@@ -57,6 +58,7 @@ app.register(authRoutes);
 app.register(floorRoutes);
 app.register(memberRoutes);
 app.register(reservationRoutes);
+app.register(displayRoutes);
 app.register(adminRoutes);
 app.register(reportRoutes);
 
@@ -80,6 +82,7 @@ async function main() {
   await waitForDb();
   await migrate();
   await seedIfEmpty();
+  await ensureDisplayUser();
   await app.listen({ port, host: '0.0.0.0' });
 }
 

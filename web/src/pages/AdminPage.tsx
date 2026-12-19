@@ -670,11 +670,13 @@ function OpeningAdmin() {
 
 // ---------------------------------------------------------------- Users
 
+const roleLabel = { admin: 'Administrator', desk: 'Theke', display: 'Kundenbildschirm' } as const;
+
 interface UserRow {
   id: number;
   username: string;
   display_name: string;
-  role: 'admin' | 'desk';
+  role: keyof typeof roleLabel;
   active: boolean;
 }
 
@@ -686,7 +688,7 @@ function UsersAdmin() {
       <div className="mb-3 flex items-center justify-between">
         <div>
           <h2 className="text-lg font-bold">Benutzer</h2>
-          <p className="text-sm text-slate-400">Theke: Tische starten, abrechnen, reservieren, Mitglieder erfassen. Administrator: zusätzlich Verwaltung und Statistik.</p>
+          <p className="text-sm text-slate-400">Theke: Tische starten, abrechnen, reservieren, Mitglieder erfassen. Administrator: zusätzlich Verwaltung und Statistik. Kundenbildschirm: zeigt Kunden nur Tarife und ihre Rechnung.</p>
         </div>
         <Button variant="primary" icon={<Plus className="h-5 w-5" />} onClick={() => setEdit('new')}>
           Neuer Benutzer
@@ -710,7 +712,7 @@ function UsersAdmin() {
               <tr key={u.id}>
                 <td className="font-semibold">{u.username}</td>
                 <td>{u.display_name}</td>
-                <td>{u.role === 'admin' ? <Badge color="gold">Administrator</Badge> : <Badge>Theke</Badge>}</td>
+                <td><Badge color={u.role === 'admin' ? 'gold' : undefined}>{roleLabel[u.role]}</Badge></td>
                 <td>{u.active ? <Badge color="green">aktiv</Badge> : <Badge color="red">gesperrt</Badge>}</td>
                 <td className="text-right">
                   <Button size="sm" variant="ghost" onClick={() => setEdit(u)} aria-label="Bearbeiten">
@@ -763,9 +765,10 @@ function UserForm({ user, onClose }: { user: UserRow | null; onClose: () => void
         <Field label="Benutzername"><input className="input" value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} /></Field>
         <Field label="Anzeigename"><input className="input" value={f.displayName} onChange={(e) => setF({ ...f, displayName: e.target.value })} /></Field>
         <Field label="Rolle">
-          <select className="input" value={f.role} onChange={(e) => setF({ ...f, role: e.target.value as 'admin' | 'desk' })}>
+          <select className="input" value={f.role} disabled={user?.role === 'display'} onChange={(e) => setF({ ...f, role: e.target.value as UserRow['role'] })}>
             <option value="desk">Theke</option>
             <option value="admin">Administrator</option>
+            {(!user || user.role === 'display') && <option value="display">Kundenbildschirm</option>}
           </select>
         </Field>
         <Field label={user ? 'Neues Passwort (leer = unverändert)' : 'Passwort'}>

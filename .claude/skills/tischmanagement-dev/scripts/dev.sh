@@ -48,7 +48,7 @@ server_start() {
   # The server serves web/dist if it exists; build it so the UI is reachable on :$API_PORT
   [ -d "$REPO/web/dist" ] || (cd "$REPO/web" && npx vite build >/dev/null)
   cd "$REPO/server"
-  DATABASE_URL="postgres://tisch:tisch@127.0.0.1:$DB_PORT/tisch" JWT_SECRET=dev-secret-dev-secret-123 \
+  DATABASE_URL="postgres://tisch:tisch@127.0.0.1:$DB_PORT/tisch" JWT_SECRET=dev-secret-dev-secret-123 DISPLAY_PASSWORD=front \
     PORT=$API_PORT TZ=Europe/Vienna LOG_LEVEL=warn \
     nohup npx tsx watch src/index.ts >"$DEV_DIR/server.log" 2>&1 &
   echo $! >"$DEV_DIR/server.pid"

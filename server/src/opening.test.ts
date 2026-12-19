@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { openMinutesOn, seasonFor, Season } from './opening.js';
+import { openingOn, openMinutesOn, seasonFor, Season } from './opening.js';
 
 const week = (open: string, close: string) =>
   Array.from({ length: 7 }, (_, i) => ({ weekday: i + 1, open_time: open, close_time: close, closed: false }));
@@ -24,4 +24,6 @@ test('closing after midnight counts to the opening day', () => {
 test('exceptions override the season', () => {
   const ex = [{ day: '2026-12-31', open_time: null, close_time: null, closed: true, note: null }];
   assert.equal(openMinutesOn('2026-12-31', seasons, ex), 0);
+  assert.equal(openingOn('2026-12-31', seasons, ex), null);
+  assert.deepEqual(openingOn('2027-01-15', seasons, ex), { open: '17:00', close: '01:00' });
 });

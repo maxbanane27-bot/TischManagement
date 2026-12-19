@@ -54,24 +54,30 @@ function isoWeekday(date: string): number {
   return d === 0 ? 7 : d;
 }
 
-/** Opening minutes of a business day (closing after midnight counts to the day it opened). */
-export function openMinutesOn(date: string, seasons: Season[], exceptions: OpeningException[]): number {
+/** Opening hours of a business day, null = closed (or unknown). */
+export function openingOn(date: string, seasons: Season[], exceptions: OpeningException[]): { open: string; close: string } | null {
   const ex = exceptions.find((e) => e.day === date);
   let open: string | null;
   let close: string | null;
   if (ex) {
-    if (ex.closed) return 0;
+    if (ex.closed) return null;
     open = ex.open_time;
     close = ex.close_time;
   } else {
     const season = seasonFor(date, seasons);
     const h = season?.hours.find((x) => x.weekday === isoWeekday(date));
-    if (!h || h.closed) return 0;
+    if (!h || h.closed) return null;
     open = h.open_time;
     close = h.close_time;
   }
-  if (!open || !close) return 0;
-  let minutes = toMin(close) - toMin(open);
+  return open && close ? { open, close } : null;
+}
+
+/** Opening minutes of a business day (closing after midnight counts to the day it opened). */
+export function openMinutesOn(date: string, seasons: Season[], exceptions: OpeningException[]): number {
+  const hours = openingOn(date, seasons, exceptions);
+  if (!hours) return 0;
+  let minutes = toMin(hours.close) - toMin(hours.open);
   if (minutes <= 0) minutes += 24 * 60;
   return minutes;
 }

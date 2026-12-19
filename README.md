@@ -9,7 +9,8 @@ It runs entirely on a local computer (Docker), is used in the browser, and the w
 |---|---|
 | **Tische** (main screen) | Top-view graphics of every pool/snooker table placed like the real room; one tab per room (mouse, keyboard, touch). Each table shows its number, *frei/belegt/reserviert*, and the running time in minutes. |
 | Table actions | Start (guest or member with photo, customer category, persons, 0–4 free/premium cues), add accessories, interim bill (*Zwischenstand*), switch table (costs carry over, each table billed at its own rate), cancel with reason (*Storno*, free within a configurable time), last 3 bookings with receipt reprint. |
-| **Abrechnung** | Full-screen payment summary for cashier and customer, bonus redemption, cash / card (card terminal confirmation step – ready for later terminal integration), optional customer display on a second monitor (`/kundenanzeige`). |
+| **Abrechnung** | Full-screen payment summary for cashier and customer, bonus redemption, cash / card (card terminal confirmation step – ready for later terminal integration), customer display on its own screen. |
+| **Kundenbildschirm** | Customer-facing screen (login `FrontBildschirm`): shows table, costs and bonus points while a desk has the payment open, then a thank-you, otherwise the current tariffs as a colourful promo page. |
 | **Reservierungen** | Day timeline per table; upcoming reservations appear on the main screen and can be checked in. |
 | **Mitglieder / Clubs** | Members with photo (webcam or upload), customer category, club, bonus point history; clubs with members and their points. |
 | **Belege** | Search finished bookings and reprint receipts (80 mm thermal printer layout). |
@@ -17,7 +18,7 @@ It runs entirely on a local computer (Docker), is used in the browser, and the w
 | **Statistik** (admin) | KPIs vs. previous period, revenue/hours/bookings over time, year-by-year comparison, utilisation % per table (based on opening hours), weekday × hour heatmap, categories, clubs, top members, accessories, cancellation reasons. |
 | **Verwaltung** (admin) | Rooms & tables, floor layout editor (drag, rotate, resize, move between rooms), tariffs (customer category × table type), customer categories, accessories, cancellation reasons, bonus programme, seasonal opening hours and special days, users, business & billing rules. |
 
-Roles: **Administrator** (everything) and **Theke** (desk: start/stop tables, payments, reservations, members, receipts, daily statement).
+Roles: **Administrator** (everything) and **Theke** (desk: start/stop tables, payments, reservations, members, receipts, daily statement), **Kundenbildschirm** (customer screen only, no access to anything else).
 
 ## Quick start
 
@@ -36,6 +37,7 @@ First login (created on the first start only):
 |---|---|---|
 | `admin` | value of `ADMIN_PASSWORD` (default `admin`) | Administrator |
 | `theke` | `theke` | Theke |
+| `FrontBildschirm` | value of `DISPLAY_PASSWORD`; if empty, set one under *Verwaltung → Benutzer* | Kundenbildschirm |
 
 **Change both passwords right away** (click the user name at the top right).
 
@@ -55,7 +57,10 @@ Everything is editable under **Verwaltung** – please check the **tariffs**, th
     -c 'DROP SCHEMA public CASCADE; CREATE SCHEMA public;' -f -
   docker compose start app
   ```
-- **Customer display:** in the payment screen click *Kundenanzeige* and drag the window to the second monitor (same PC).
+- **Customer display, own device** (tablet, TV, mini PC): open the app there and log in as `FrontBildschirm`, then use the full-screen
+  button at the bottom right. It stays logged in for a year and shows the bill opened last at any desk. The user is created
+  automatically on the first start of a version that has it, also in existing databases.
+- **Customer display, second monitor on the desk PC:** in the payment screen click *Kundenanzeige* and drag the window over. It shows only that desk's bills.
 - **Receipt printer:** receipts use an 80 mm layout; select the thermal printer in the browser's print dialog
   (Chrome kiosk mode `--kiosk-printing` prints without the dialog).
 - **Webcam for member photos** works on the PC where the app runs (`localhost`). Other devices in the network can upload a picture

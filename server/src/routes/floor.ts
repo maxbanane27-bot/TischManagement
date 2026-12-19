@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { q } from '../db.js';
 import { requireUser } from '../auth.js';
+import { displayState, PAID_MS } from '../display.js';
 import { broadcast } from '../events.js';
 import { getSettings } from '../settings.js';
 import {
@@ -131,7 +132,8 @@ export default async function floorRoutes(app: FastifyInstance) {
     const { id } = parse(idParam, req.params);
     const body = parse(z.object({ paymentMethod, bonusRewards: z.number().int().min(0).max(100).default(0) }), req.body);
     await checkout(id, body, req.user!.id);
-    broadcast('floor', 'sessions', 'members');
+    if (displayState.paid(id)) setTimeout(() => broadcast('display'), PAID_MS + 100).unref(); // back to the tariffs
+    broadcast('floor', 'sessions', 'members', 'display');
     return sessionDetail(id);
   });
 

@@ -13,7 +13,7 @@ import { MemberAvatar, MemberPicker } from './MemberPicker';
 import { BillView } from './BillView';
 import { printReceipt, reprintReceipt } from './Receipt';
 import { CheckoutScreen } from './CheckoutScreen';
-import { showOnCustomerDisplay } from '../lib/customerDisplay';
+import { useCustomerDisplay } from '../lib/customerDisplay';
 import { ReservationDialog } from '../pages/ReservationsPage';
 
 export function priceFor(config: Config, categoryId: number, tableTypeId: number): number | null {
@@ -538,10 +538,7 @@ function SwitchDialog({
 }
 
 function InterimDialog({ detail, tableNumber, config, onClose }: { detail: SessionDetail; tableNumber: number; config: Config; onClose: () => void }) {
-  useEffect(() => {
-    showOnCustomerDisplay({ type: 'bill', title: `Tisch ${tableNumber} – Zwischenstand`, detail, interim: true });
-    return () => showOnCustomerDisplay({ type: 'idle' });
-  }, [detail, tableNumber]);
+  useCustomerDisplay(detail, 'interim');
   return (
     <Modal
       open

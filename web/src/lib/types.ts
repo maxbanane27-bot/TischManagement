@@ -1,4 +1,4 @@
-export type Role = 'admin' | 'desk';
+export type Role = 'admin' | 'desk' | 'display';
 
 export interface User {
   id: number;
@@ -254,4 +254,37 @@ export interface Reservation {
   status: 'booked' | 'checked_in' | 'cancelled' | 'no_show';
   session_id: number | null;
   created_by_name: string | null;
+}
+
+/** /api/display - everything the customer screen may know */
+export interface DisplayView {
+  kind: 'bill' | 'interim' | 'paid';
+  tableNumber: number;
+  tableTypeName: string;
+  tableKind: 'pool' | 'snooker';
+  startedAt: string;
+  persons: number;
+  paymentMethod: string | null;
+  bill: Bill;
+  bonus: { enabled: boolean; balance: number; points: number };
+}
+
+export interface DisplayPromo {
+  business: { name: string; phone: string };
+  types: {
+    id: number;
+    name: string;
+    kind: 'pool' | 'snooker';
+    prices: { categoryId: number; name: string; isDefault: boolean; pricePerHourCents: number }[];
+  }[];
+  accessories: { name: string; priceCents: number }[];
+  perMinute: boolean;
+  bonus: { enabled: boolean; pointsPerHour: number; thresholdPoints: number; redeemMinutes: number; categories: string[] };
+  today: { open: string; close: string } | null;
+}
+
+export interface CustomerDisplay {
+  view: DisplayView | null;
+  promo: DisplayPromo;
+  serverTime: string;
 }
