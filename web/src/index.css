@@ -155,6 +155,13 @@
 .cd-ball-3 { --ball: #f56a1c; }
 .cd-ball-4 { --ball: #8c1c2c; }
 .cd-ball-5 { --ball: #1c1c1c; }
+/* snooker colours; no green, it would vanish on the cloth */
+.cd-snooker .cd-ball-0 { --ball: #d3132b; }
+.cd-snooker .cd-ball-1 { --ball: #1560d4; }
+.cd-snooker .cd-ball-2 { --ball: #161616; }
+.cd-snooker .cd-ball-3 { --ball: #f27fa5; }
+.cd-snooker .cd-ball-4 { --ball: #7a4420; }
+.cd-snooker .cd-ball-5 { --ball: #f7c600; }
 
 .cd-offers { display: flex; align-items: center; justify-content: space-between; gap: calc(var(--u) * 3); min-height: calc(var(--u) * 5); padding: calc(var(--u) * 1.4) calc(var(--u) * 12) calc(var(--u) * 1.4) calc(var(--u) * 3); }
 .cd-bonus { display: flex; align-items: center; gap: calc(var(--u) * 1.4); }
