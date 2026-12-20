@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
-import { CalendarPlus, CheckCircle2, ChevronLeft, ChevronRight, Phone, Search, Users, X } from 'lucide-react';
+import { CalendarPlus, CheckCircle2, ChevronLeft, ChevronRight, Mail, Phone, Search, Users, X } from 'lucide-react';
 import { api, qs } from '../lib/api';
 import { useConfig, useNow } from '../lib/hooks';
 import { addDays, fmtDate, fmtDateTime, fmtTime, fmtWeekdayDate, isoDate, TZ } from '../lib/format';
@@ -154,7 +154,7 @@ export function ReservationsPage() {
                   <th>Tisch</th>
                   <th>Name</th>
                   <th>Personen</th>
-                  <th>Telefon</th>
+                  <th>Kontakt</th>
                   <th>Status</th>
                 </tr>
               </thead>
@@ -185,7 +185,10 @@ export function ReservationsPage() {
                       {r.member_name && r.member_name !== r.customer_name && <span className="ml-1 text-slate-400">· {r.member_name}</span>}
                     </td>
                     <td>{r.persons}</td>
-                    <td>{r.phone}</td>
+                    <td>
+                      {r.phone}
+                      {r.email && <div className="text-xs text-slate-400">{r.email}</div>}
+                    </td>
                     <td>
                       <Badge color={statusInfo[r.status].color}>{statusInfo[r.status].label}</Badge>
                     </td>
@@ -291,7 +294,7 @@ export function ReservationsPage() {
               <th>Tisch</th>
               <th>Name</th>
               <th>Personen</th>
-              <th>Telefon</th>
+              <th>Kontakt</th>
               <th>Notiz</th>
               <th>Status</th>
             </tr>
@@ -314,7 +317,10 @@ export function ReservationsPage() {
                 </td>
                 <td>{r.member_name ?? r.customer_name}</td>
                 <td>{r.persons}</td>
-                <td>{r.phone}</td>
+                <td>
+                      {r.phone}
+                      {r.email && <div className="text-xs text-slate-400">{r.email}</div>}
+                    </td>
                 <td className="max-w-xs truncate">{r.notes}</td>
                 <td>
                   <Badge color={statusInfo[r.status].color}>{statusInfo[r.status].label}</Badge> <CancelledBy r={r} />
@@ -353,6 +359,8 @@ export function ReservationDialog({ initial, onClose }: { initial: DialogInit; o
   );
   const [name, setName] = useState(initial.customer_name ?? '');
   const [phone, setPhone] = useState(initial.phone ?? '');
+  const [email, setEmail] = useState(initial.email ?? '');
+  const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim());
   const [persons, setPersons] = useState(initial.persons ?? 2);
   const [notes, setNotes] = useState(initial.notes ?? '');
   const [memberId, setMemberId] = useState<number | null>(initial.member_id ?? null);
@@ -374,6 +382,7 @@ export function ReservationDialog({ initial, onClose }: { initial: DialogInit; o
         ...(isPlace(kind) ? { placeId: targetId } : { tableId: targetId }),
         customerName: name,
         phone: phone || null,
+        email: email.trim(),
         memberId,
         persons,
         startsAt: starts.toISOString(),
@@ -404,6 +413,7 @@ export function ReservationDialog({ initial, onClose }: { initial: DialogInit; o
     setMemberId(m.id);
     setName(`${m.first_name} ${m.last_name}`);
     if (m.phone) setPhone(m.phone);
+    if (m.email) setEmail(m.email);
     setPickMember(false);
   };
 
@@ -432,7 +442,7 @@ export function ReservationDialog({ initial, onClose }: { initial: DialogInit; o
           )}
           <Button onClick={onClose}>Abbrechen</Button>
           {!readOnly && (
-            <Button variant="primary" onClick={() => save.mutate()} loading={save.isPending} disabled={!name.trim() || !targetId}>
+            <Button variant="primary" onClick={() => save.mutate()} loading={save.isPending} disabled={!name.trim() || !emailOk || !targetId}>
               Speichern
             </Button>
           )}
@@ -507,13 +517,23 @@ export function ReservationDialog({ initial, onClose }: { initial: DialogInit; o
         <Field label={<span className="flex items-center gap-1"><Phone className="h-4 w-4" /> Telefon</span>}>
           <input className="input" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
         </Field>
+        <Field
+          label={
+            <span className="flex items-center gap-1">
+              <Mail className="h-4 w-4" /> E-Mail (Pflichtfeld)
+              {!readOnly && email.trim() && !emailOk && <span className="ml-auto text-amber-300">noch nicht vollständig</span>}
+            </span>
+          }
+        >
+          <input className="input" type="email" required maxLength={120} value={email} onChange={(e) => setEmail(e.target.value)} />
+        </Field>
         <div>
           <span className="label flex items-center gap-1">
             <Users className="h-4 w-4" /> Personen
           </span>
           <Stepper value={persons} onChange={setPersons} min={1} max={30} />
         </div>
-        <Field label="Notiz" className="sm:col-span-2">
+        <Field label="Notiz">
           <textarea className="input" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
         </Field>
       </fieldset>

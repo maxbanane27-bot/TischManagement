@@ -13,6 +13,7 @@ const body = z
     placeId: z.number().int().positive().nullish(),
     customerName: z.string().trim().min(1, 'Name fehlt').max(120),
     phone: z.string().trim().max(40).nullish(),
+    email: z.string({ required_error: 'E-Mail fehlt', invalid_type_error: 'E-Mail fehlt' }).trim().min(1, 'E-Mail fehlt').max(120).email('keine gültige E-Mail-Adresse'),
     memberId: z.number().int().positive().nullish(),
     persons: z.number().int().min(1).max(50),
     startsAt: z.string().datetime({ offset: true }),
@@ -89,9 +90,9 @@ export default async function reservationRoutes(app: FastifyInstance) {
     const b = parse(body, req.body);
     await assertAvailable(b);
     const row = await one<{ id: number }>(
-      `INSERT INTO reservations (table_id, place_id, customer_name, phone, member_id, persons, starts_at, ends_at, notes, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
-      [b.tableId ?? null, b.placeId ?? null, b.customerName, b.phone || null, b.memberId ?? null, b.persons, b.startsAt, b.endsAt, b.notes ?? null, req.user!.id],
+      `INSERT INTO reservations (table_id, place_id, customer_name, phone, member_id, persons, starts_at, ends_at, notes, created_by, email)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+      [b.tableId ?? null, b.placeId ?? null, b.customerName, b.phone || null, b.memberId ?? null, b.persons, b.startsAt, b.endsAt, b.notes ?? null, req.user!.id, b.email],
     );
     broadcast('reservations', 'floor');
     return { id: row!.id };
@@ -102,9 +103,9 @@ export default async function reservationRoutes(app: FastifyInstance) {
     const b = parse(body, req.body);
     await assertAvailable(b, id);
     await q(
-      `UPDATE reservations SET table_id = $2, place_id = $3, customer_name = $4, phone = $5, member_id = $6, persons = $7, starts_at = $8, ends_at = $9, notes = $10
+      `UPDATE reservations SET table_id = $2, place_id = $3, customer_name = $4, phone = $5, member_id = $6, persons = $7, starts_at = $8, ends_at = $9, notes = $10, email = $11
        WHERE id = $1 AND status = 'booked'`,
-      [id, b.tableId ?? null, b.placeId ?? null, b.customerName, b.phone || null, b.memberId ?? null, b.persons, b.startsAt, b.endsAt, b.notes ?? null],
+      [id, b.tableId ?? null, b.placeId ?? null, b.customerName, b.phone || null, b.memberId ?? null, b.persons, b.startsAt, b.endsAt, b.notes ?? null, b.email],
     );
     broadcast('reservations', 'floor');
     return { id };

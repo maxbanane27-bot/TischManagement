@@ -272,6 +272,8 @@ export interface Reservation {
   type_name: string;
   customer_name: string;
   phone: string | null;
+  /** Mandatory; null only for reservations from before the field existed */
+  email: string | null;
   member_id: number | null;
   member_name: string | null;
   persons: number;

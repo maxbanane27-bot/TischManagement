@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { ReactNode, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { AlertTriangle, ChevronLeft, ChevronRight, Printer } from 'lucide-react';
@@ -6,7 +6,8 @@ import { api } from '../lib/api';
 import { useConfig } from '../lib/hooks';
 import { addDays, businessToday, euro, fmtDateTime, fmtDuration, fmtTime, fmtWeekdayDate, paymentLabel } from '../lib/format';
 import { printElement, reportCss } from '../lib/print';
-import { Badge, Button, Loading, Modal, PageHeader, sortRows, SortState, SortTh } from '../components/ui';
+import { Badge, Button, Loading, Modal, PageHeader, sortRows, SortState, SortTh, useErrorToast } from '../components/ui';
+import { reprintReceipt } from '../components/Receipt';
 import type { Settings } from '../lib/types';
 
 interface KeyRow {
@@ -48,6 +49,8 @@ interface DailyReport {
     time_cents: number;
     items_cents: number;
     discount_cents: number;
+    bonus_minutes_redeemed: number | null;
+    vat_percent: number;
     total_cents: number;
     payment_method: string | null;
     customer_name: string | null;
@@ -99,6 +102,8 @@ export function DailyReportPage() {
   const [sort, setSort] = useState<SortState<SortKey> | null>(null);
   const bookings = useMemo(() => sortRows(data?.sessions ?? [], sort, SORTERS, isEmpty), [data, sort]); // default: by end of the booking
   const th = (label: string, key: SortKey, align?: 'right') => <SortTh label={label} sortKey={key} sort={sort} onSort={setSort} align={align} />;
+  const [bookingId, setBookingId] = useState<number | null>(null); // booking whose details are shown
+  const booking = data?.sessions.find((s) => s.id === bookingId);
   const [cancellations, setCancellations] = useState<{ tariff?: string } | null>(null); // pop-up: all of the day, or of one tariff
 
   return (
@@ -185,8 +190,13 @@ export function DailyReportPage() {
                   </tr>
                 )}
                 {bookings.map((s) => (
-                  <tr key={s.id} className={s.status === 'cancelled' ? 'bg-red-500/10' : undefined}>
-                    <td className="num font-semibold">{s.receipt_no ?? '–'}</td>
+                  <tr key={s.id} className={clsx('cursor-pointer', s.status === 'cancelled' && 'bg-red-500/10')} onClick={() => setBookingId(s.id)}>
+                    <td className="num font-semibold">
+                      {/* for the keyboard; the click bubbles up to the row */}
+                      <button type="button" aria-haspopup="dialog" aria-label={`Details zu ${s.receipt_no ? `Beleg ${s.receipt_no}` : 'Buchung ohne Beleg'}`}>
+                        {s.receipt_no ?? '–'}
+                      </button>
+                    </td>
                     <td className="num whitespace-nowrap">
                       {fmtTime(s.started_at)}–{fmtTime(s.ended_at)}
                     </td>
@@ -216,6 +226,7 @@ export function DailyReportPage() {
               </tbody>
             </table>
           </div>
+          {booking && <BookingModal s={booking} onClose={() => setBookingId(null)} />}
           {cancellations && (
             <CancellationsModal
               title={`Stornierungen ${cancellations.tariff ? `${cancellations.tariff}, ` : ''}${fmtWeekdayDate(data.date)}`}
@@ -226,6 +237,136 @@ export function DailyReportPage() {
         </>
       )}
     </>
+  );
+}
+
+/** Everything about one booking: customer, tables, accessories, bill, who handled it */
+function BookingModal({ s, onClose }: { s: Booking; onClose: () => void }) {
+  const onError = useErrorToast();
+  const cancelled = s.status === 'cancelled';
+  const free = cancelled && s.total_cents === 0;
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={s.receipt_no ? `Beleg ${s.receipt_no}` : 'Buchung ohne Beleg'}
+      size="lg"
+      footer={
+        <>
+          {s.receipt_no && (
+            <Button icon={<Printer className="h-5 w-5" />} onClick={() => reprintReceipt(s.id).catch(onError)}>
+              Beleg drucken
+            </Button>
+          )}
+          <Button variant="primary" onClick={onClose}>
+            Schließen
+          </Button>
+        </>
+      }
+    >
+      {cancelled && (
+        <div className="mb-4 rounded-xl bg-red-500/10 p-3 ring-1 ring-red-500/30">
+          <div className="font-bold text-red-300">
+            {free ? 'Kostenlos storniert' : 'Storniert und verrechnet'}: {s.cancel_reason}
+          </div>
+          <div className="text-sm text-slate-300">Storniert von {s.cancelled_by_name ?? '(nicht erfasst)'}</div>
+          {s.cancel_note && <div className="mt-1 text-sm text-slate-300">Notiz: {s.cancel_note}</div>}
+        </div>
+      )}
+      <dl className="mb-4 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">
+        <Detail label="Kunde">
+          {customerOf(s) || '–'}
+          {s.member_no && <span className="font-normal text-slate-400"> ({s.member_no})</span>}
+        </Detail>
+        <Detail label="Tarif">{s.category_name}</Detail>
+        <Detail label="Personen">{s.persons}</Detail>
+        <Detail label="Beginn">{fmtDateTime(s.started_at)}</Detail>
+        <Detail label="Ende">{fmtDateTime(s.ended_at)}</Detail>
+        <Detail label="Spielzeit">{fmtDuration(s.billed_minutes)}</Detail>
+        <Detail label="Gestartet von">{s.started_by_name ?? '–'}</Detail>
+        <Detail label={cancelled ? 'Angemeldet beim Storno' : 'Kassiert von'}>{s.ended_by_name ?? '–'}</Detail>
+        <Detail label="Zahlung">{paymentLabel[s.payment_method ?? ''] ?? '–'}</Detail>
+      </dl>
+      <div className="overflow-x-auto">
+        <table className="table-std">
+          <thead>
+            <tr>
+              <th>Tisch-Nr</th>
+              <th>Zeit</th>
+              <th className="text-right">Min.</th>
+              <th className="text-right">Preis pro Stunde</th>
+              <th className="text-right">Betrag</th>
+            </tr>
+          </thead>
+          <tbody>
+            {s.segments.map((sg, i) => (
+              <tr key={i}>
+                <td>
+                  <b>{sg.table}</b> <span className="text-slate-400">({sg.type})</span>
+                </td>
+                <td className="num whitespace-nowrap">
+                  {fmtTime(sg.started_at)}–{fmtTime(sg.ended_at)}
+                </td>
+                <td className="num text-right">{sg.minutes}</td>
+                <td className="num text-right">{euro(sg.rate)}</td>
+                <td className="num text-right">{euro(sg.cost)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!!s.items?.length && (
+          <table className="table-std mt-4">
+            <thead>
+              <tr>
+                <th>Zubehör</th>
+                <th className="text-right">Anzahl</th>
+                <th className="text-right">Einzelpreis</th>
+                <th className="text-right">Betrag</th>
+              </tr>
+            </thead>
+            <tbody>
+              {s.items.map((it, i) => (
+                <tr key={i}>
+                  <td>{it.name}</td>
+                  <td className="num text-right">{it.quantity}</td>
+                  <td className="num text-right">{euro(it.unit)}</td>
+                  <td className="num text-right">{euro(free ? 0 : it.quantity * it.unit)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+      <dl className="ml-auto mt-4 w-full max-w-xs space-y-1 px-3">
+        <Sum label="Spielzeit" value={euro(s.time_cents)} />
+        <Sum label="Zubehör" value={euro(s.items_cents)} />
+        {s.discount_cents > 0 && <Sum label={`Bonus${s.bonus_minutes_redeemed ? ` (${s.bonus_minutes_redeemed} Freiminuten)` : ''}`} value={`−${euro(s.discount_cents)}`} />}
+        <div className="flex justify-between gap-4 border-t border-white/20 pt-2 text-xl font-black">
+          <dt>Gesamt</dt>
+          <dd className="num">{euro(s.total_cents)}</dd>
+        </div>
+        <Sum label={`inkl. ${s.vat_percent.toLocaleString('de-AT')} % MwSt.`} value={euro(Math.round((s.total_cents * s.vat_percent) / (100 + s.vat_percent)))} />
+        {!!(s.bonus_points_earned || s.bonus_points_redeemed) && <Sum label="Bonuspunkte" value={`+${s.bonus_points_earned ?? 0} / −${s.bonus_points_redeemed ?? 0}`} />}
+      </dl>
+    </Modal>
+  );
+}
+
+function Detail({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div>
+      <dt className="text-sm text-slate-400">{label}</dt>
+      <dd className="font-semibold">{children}</dd>
+    </div>
+  );
+}
+
+function Sum({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex justify-between gap-4 text-sm text-slate-300">
+      <dt>{label}</dt>
+      <dd className="num">{value}</dd>
+    </div>
   );
 }
 

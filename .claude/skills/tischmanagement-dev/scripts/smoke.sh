@@ -72,8 +72,10 @@ res=$(curl -sf -b "$DIR/desk" "${J[@]}" -d "{\"reasonId\":$REASON,\"staffId\":$S
 
 read -r DART GASTRO < <(curl -sf -b "$DIR/desk" "$B/api/config" | jget "'%d %d' % tuple(next(p['id'] for p in d['places'] if p['kind']==k and p['active']) for k in ('dart','gastro'))")
 DAY=2031-$(printf '%02d-%02d' $((RANDOM % 12 + 1)) $((RANDOM % 28 + 1)))
-slot="\"customerName\":\"Smoke Dart\",\"persons\":4,\"startsAt\":\"${DAY}T18:00:00Z\",\"endsAt\":\"${DAY}T20:00:00Z\""
+slot="\"email\":\"smoke@example.com\",\"customerName\":\"Smoke Dart\",\"persons\":4,\"startsAt\":\"${DAY}T18:00:00Z\",\"endsAt\":\"${DAY}T20:00:00Z\""
 RID=$(curl -sf -b "$DIR/desk" "${J[@]}" -d "{\"placeId\":$DART,$slot}" "$B/api/reservations" | jget "d['id']") || fail "reserve dart"
+for m in 'smoke' ''; do [ "$(status desk reservations -d "{\"placeId\":$GASTRO,${slot/smoke@example.com/$m}}")" = 400 ] || fail "reservation with email '$m' should be 400"; done
+[ "$(status desk reservations -d "{\"placeId\":$GASTRO,${slot#*,}}")" = 400 ] || fail "reservation without email should be 400"; ok "reservation needs an email address"
 [ "$(status desk reservations -d "{\"placeId\":$DART,$slot}")" = 409 ] || fail "double dart reservation should be 409"
 [ "$(status desk reservations -d "{\"placeId\":$DART,\"tableId\":$POOL,$slot}")" = 400 ] || fail "table and place together should be 400"
 [ "$(status desk reservations -d "{\"placeId\":$GASTRO,$slot}")" = 200 ] || fail "gastro reservation"
