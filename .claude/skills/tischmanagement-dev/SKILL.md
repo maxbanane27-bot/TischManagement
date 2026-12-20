@@ -112,7 +112,7 @@ Before rebuilding production, make sure a recent backup exists in `./backups` (o
 - `@fastify/static` must keep wildcard serving; with `wildcard: false` newly built asset files 404 until restart.
 - Node 20's test runner does not expand `**` globs - test files live directly in `server/src/*.test.ts`.
 - `tsx` without `watch` does not reload - `dev.sh` uses `tsx watch`.
-- Every cancellation carries a desk team name (`cancelled_by_staff_id`, required once `staff` has active names); the daily printout lists them under "Stornierungen im Detail".
+- Every cancelled table booking carries a desk team name (`sessions.cancelled_by_staff_id`, required once `staff` has active names); cancelling a reservation asks for none; the daily printout lists them under "Stornierungen im Detail".
 - Free cancellations must not consume a receipt number; paid ones (charged cancellation, checkout) do.
 - `/api/config` is cached for 60 s in the UI (`useConfig`) and refreshed by the `config` SSE topic - broadcast it after admin changes.
 

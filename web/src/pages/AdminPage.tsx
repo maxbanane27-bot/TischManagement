@@ -97,7 +97,7 @@ export function AdminPage() {
                 { key: 'sortOrder', col: 'sort_order', label: 'Reihenfolge', type: 'number' },
                 { key: 'active', col: 'active', label: 'Aktiv', type: 'bool' },
               ]}
-              hint="Diese Namen stehen beim Stornieren zur Auswahl und werden mit der Stornierung gespeichert. Es sind keine Logins – diese finden Sie unter „Benutzer“. Wer nicht mehr im Team ist: auf inaktiv setzen."
+              hint="Diese Namen stehen beim Stornieren eines laufenden Tisches zur Auswahl und werden mit der Stornierung gespeichert. Es sind keine Logins – diese finden Sie unter „Benutzer“. Wer nicht mehr im Team ist: auf inaktiv setzen."
             />
           )}
           {tab === 'bonus' && <BonusAdmin settings={config.settings} />}

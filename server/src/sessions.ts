@@ -382,10 +382,10 @@ export async function checkout(sessionId: number, input: { paymentMethod: 'bar' 
 }
 
 /**
- * Who cancels? A name from the desk team is required as soon as there are names to choose from
+ * Who cancels a running table? A name from the desk team is required as soon as there are names to choose from
  * (an empty list must not block the desk).
  */
-export async function cancellingStaff(staffId: number | null | undefined, db: Queryable = pool): Promise<number | null> {
+async function cancellingStaff(staffId: number | null | undefined, db: Queryable = pool): Promise<number | null> {
   const team = await q<{ id: number }>('SELECT id FROM staff WHERE active', [], db);
   if (team.length === 0) return null;
   if (!team.some((s) => s.id === staffId)) throw new HttpError(400, 'Bitte auswählen, wer storniert');

@@ -1,15 +1,14 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
-import { CalendarPlus, CheckCircle2, ChevronLeft, ChevronRight, Mail, Phone, Search, Users, X } from 'lucide-react';
+import { CheckCircle2, ChevronLeft, ChevronRight, Mail, Phone, Search, Users, X } from 'lucide-react';
 import { api, qs } from '../lib/api';
 import { useConfig, useNow } from '../lib/hooks';
 import { addDays, fmtDate, fmtDateTime, fmtTime, fmtWeekdayDate, isoDate, TZ } from '../lib/format';
 import type { Member, Reservation, ReservationKind } from '../lib/types';
 import { Badge, Button, Field, Loading, Modal, PageHeader, Stepper, useErrorToast, useToast } from '../components/ui';
 import { MemberPicker } from '../components/MemberPicker';
-import { bookables, isPlace, KindFilter, kindInfo, KindPicker, KINDS, type KindFilterValue } from '../components/ReservationKinds';
-import { activeStaff, StaffChoice } from '../components/StaffChoice';
+import { bookables, isPlace, KindFilter, kindInfo, KindPicker, KINDS, NewReservationTile, type KindFilterValue } from '../components/ReservationKinds';
 
 const START_HOUR = 10;
 const HOURS = 17; // 10:00 - 03:00
@@ -81,16 +80,7 @@ export function ReservationsPage() {
 
   return (
     <>
-      <PageHeader
-        title="Reservierungen"
-        actions={
-          <Button variant="primary" icon={<CalendarPlus className="h-5 w-5" />} onClick={() => setDialog({ date, ...(filter !== 'all' && { kind: filter }) })}>
-            Neue Reservierung
-          </Button>
-        }
-      >
-        Tippen Sie in eine Zeile, um eine Reservierung zu dieser Uhrzeit anzulegen.
-      </PageHeader>
+      <PageHeader title="Reservierungen">Tippen Sie in eine Zeile, um eine Reservierung zu dieser Uhrzeit anzulegen.</PageHeader>
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <Button onClick={() => setDate(addDays(date, -1))} aria-label="Vorheriger Tag">
@@ -127,7 +117,9 @@ export function ReservationsPage() {
       </div>
 
       <div className="mb-4">
-        <KindFilter value={filter} onChange={setFilter} available={(k) => bookables(config, k).some((b) => b.active)} />
+        <KindFilter value={filter} onChange={setFilter} available={(k) => bookables(config, k).some((b) => b.active)}>
+          <NewReservationTile onClick={() => setDialog({ date, ...(filter !== 'all' && { kind: filter }) })} />
+        </KindFilter>
       </div>
 
       {term && (
@@ -366,8 +358,16 @@ export function ReservationDialog({ initial, onClose }: { initial: DialogInit; o
   const [memberId, setMemberId] = useState<number | null>(initial.member_id ?? null);
   const [pickMember, setPickMember] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
-  const [staffId, setStaffId] = useState<number | null>(null);
   const readOnly = editing && initial.status !== 'booked';
+
+  // Missing fields are framed red only after the first attempt to save; the frame goes away as soon as a field is filled
+  const missing = { target: !targetId, date: !date, time: !time, name: !name.trim(), email: !emailOk };
+  const [attempts, setAttempts] = useState(0);
+  const invalid = (field: keyof typeof missing) => (attempts > 0 && missing[field]) || undefined;
+  const form = useRef<HTMLFieldSetElement>(null);
+  useEffect(() => {
+    if (attempts > 0) form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [attempts]);
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ['reservations'] });
@@ -399,7 +399,7 @@ export function ReservationDialog({ initial, onClose }: { initial: DialogInit; o
     onError,
   });
   const setStatus = useMutation({
-    mutationFn: (status: 'cancelled' | 'no_show' | 'booked') => api.post(`/api/reservations/${initial.id}/status`, { status, ...(status === 'cancelled' && { staffId }) }),
+    mutationFn: (status: 'cancelled' | 'no_show' | 'booked') => api.post(`/api/reservations/${initial.id}/status`, { status }),
     onSuccess: () => {
       invalidate();
       onClose();
@@ -442,7 +442,7 @@ export function ReservationDialog({ initial, onClose }: { initial: DialogInit; o
           )}
           <Button onClick={onClose}>Abbrechen</Button>
           {!readOnly && (
-            <Button variant="primary" onClick={() => save.mutate()} loading={save.isPending} disabled={!name.trim() || !emailOk || !targetId}>
+            <Button variant="primary" onClick={() => (Object.values(missing).some(Boolean) ? setAttempts((n) => n + 1) : save.mutate())} loading={save.isPending}>
               Speichern
             </Button>
           )}
@@ -467,9 +467,9 @@ export function ReservationDialog({ initial, onClose }: { initial: DialogInit; o
           }}
         />
       </div>
-      <fieldset disabled={readOnly} className="grid gap-x-4 gap-y-2.5 sm:grid-cols-2">
+      <fieldset ref={form} disabled={readOnly} className="grid gap-x-4 gap-y-2.5 sm:grid-cols-2">
         <Field label={kind === 'dart' ? 'Dart-Platz' : isPlace(kind) ? kindInfo(kind).label : 'Tisch'}>
-          <select className="input" value={targetId} onChange={(e) => setTargetId(Number(e.target.value))}>
+          <select className="input" aria-invalid={invalid('target')} value={targetId} onChange={(e) => setTargetId(Number(e.target.value))}>
             {isPlace(kind)
               ? choices.map((b) => (
                   <option key={b.id} value={b.id}>
@@ -491,10 +491,10 @@ export function ReservationDialog({ initial, onClose }: { initial: DialogInit; o
           </select>
         </Field>
         <Field label="Datum">
-          <input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} />
+          <input type="date" className="input" aria-invalid={invalid('date')} value={date} onChange={(e) => setDate(e.target.value)} />
         </Field>
         <Field label="Beginn">
-          <input type="time" className="input" value={time} step={900} onChange={(e) => setTime(e.target.value)} />
+          <input type="time" className="input" aria-invalid={invalid('time')} value={time} step={900} onChange={(e) => setTime(e.target.value)} />
         </Field>
         <Field label="Dauer">
           <select className="input" value={duration} onChange={(e) => setDuration(Number(e.target.value))}>
@@ -505,9 +505,9 @@ export function ReservationDialog({ initial, onClose }: { initial: DialogInit; o
             ))}
           </select>
         </Field>
-        <Field label="Name" className="sm:col-span-2">
+        <Field label="Name (Pflichtfeld)" className="sm:col-span-2">
           <div className="flex gap-2">
-            <input className="input" value={name} onChange={(e) => { setName(e.target.value); setMemberId(null); }} autoFocus={!editing} />
+            <input className="input" required aria-invalid={invalid('name')} value={name} onChange={(e) => { setName(e.target.value); setMemberId(null); }} autoFocus={!editing} />
             <Button onClick={() => setPickMember(true)} className="shrink-0">
               Mitglied …
             </Button>
@@ -525,7 +525,7 @@ export function ReservationDialog({ initial, onClose }: { initial: DialogInit; o
             </span>
           }
         >
-          <input className="input" type="email" required maxLength={120} value={email} onChange={(e) => setEmail(e.target.value)} />
+          <input className="input" type="email" required aria-invalid={invalid('email')} maxLength={120} value={email} onChange={(e) => setEmail(e.target.value)} />
         </Field>
         <div>
           <span className="label flex items-center gap-1">
@@ -550,21 +550,15 @@ export function ReservationDialog({ initial, onClose }: { initial: DialogInit; o
           footer={
             <>
               <Button onClick={() => setCancelOpen(false)}>Zurück</Button>
-              <Button
-                variant="danger"
-                onClick={() => setStatus.mutate('cancelled')}
-                loading={setStatus.isPending}
-                disabled={!staffId && activeStaff(config).length > 0}
-              >
+              <Button variant="danger" onClick={() => setStatus.mutate('cancelled')} loading={setStatus.isPending}>
                 Reservierung stornieren
               </Button>
             </>
           }
         >
-          <p className="mb-4 text-slate-200">
+          <p className="text-slate-200">
             <b>{initial.customer_name}</b> · {initial.type_name} {initial.table_number} · {fmtDate(initial.starts_at)}, {fmtTime(initial.starts_at)}–{fmtTime(initial.ends_at)} Uhr
           </p>
-          <StaffChoice config={config} value={staffId} onChange={setStaffId} />
         </Modal>
       )}
     </Modal>

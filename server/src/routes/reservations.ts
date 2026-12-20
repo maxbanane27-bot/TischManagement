@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { one, q } from '../db.js';
 import { requireUser } from '../auth.js';
 import { broadcast } from '../events.js';
-import { cancellingStaff, HttpError } from '../sessions.js';
+import { HttpError } from '../sessions.js';
 import { idParam, optText, parse } from '../util.js';
 
 const body = z
@@ -113,23 +113,18 @@ export default async function reservationRoutes(app: FastifyInstance) {
 
   app.post('/api/reservations/:id/status', async (req) => {
     const { id } = parse(idParam, req.params);
-    const { status, staffId } = parse(
-      z.object({ status: z.enum(['booked', 'cancelled', 'no_show']), staffId: z.number().int().positive().nullish() }),
-      req.body,
-    );
-    const cancelled = status === 'cancelled';
-    const cancelledBy = cancelled ? await cancellingStaff(staffId) : null;
+    const { status } = parse(z.object({ status: z.enum(['booked', 'cancelled', 'no_show']) }), req.body);
     if (status === 'booked') {
       // the slot may have been given to somebody else in the meantime
       const r = await one('SELECT table_id, place_id, starts_at, ends_at FROM reservations WHERE id = $1', [id]);
       if (!r) throw new HttpError(404, 'Reservierung nicht gefunden');
       await assertAvailable({ tableId: r.table_id, placeId: r.place_id, startsAt: r.starts_at, endsAt: r.ends_at }, id);
     }
-    // an already cancelled reservation keeps the name of whoever cancelled it first
+    // no name is asked for (unlike cancelled bookings of a table); an already cancelled reservation keeps its time and, from earlier, its name
     await q(
-      `UPDATE reservations SET status = $2, cancelled_by_staff_id = $3, cancelled_at = CASE WHEN $4 THEN now() END
-       WHERE id = $1 AND status <> 'checked_in' AND NOT ($4 AND status = 'cancelled')`,
-      [id, status, cancelledBy, cancelled],
+      `UPDATE reservations SET status = $2, cancelled_by_staff_id = NULL, cancelled_at = CASE WHEN $3 THEN now() END
+       WHERE id = $1 AND status <> 'checked_in' AND NOT ($3 AND status = 'cancelled')`,
+      [id, status, status === 'cancelled'],
     );
     broadcast('reservations', 'floor');
     return { id };

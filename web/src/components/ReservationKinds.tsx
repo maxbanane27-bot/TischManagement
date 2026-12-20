@@ -58,40 +58,60 @@ export function KindPicker({ value, onChange, disabled, available }: {
 
 export type KindFilterValue = ReservationKind | 'all';
 
-/** The same picture buttons, smaller and with "Alle", to filter the overview */
-export function KindFilter({ value, onChange, available }: {
+/** The same picture buttons, smaller and with "Alle", to filter the overview; children (an action tile) go to the right end of the row */
+export function KindFilter({ value, onChange, available, children }: {
   value: KindFilterValue;
   onChange: (k: KindFilterValue) => void;
   available: (k: ReservationKind) => boolean;
+  children?: ReactNode;
 }) {
   return (
-    <div className="grid grid-cols-3 gap-3 sm:max-w-[48rem] sm:grid-cols-5 sm:gap-x-8" role="radiogroup" aria-label="Welche Reservierungen anzeigen?">
-      <KindButton
-        small
-        art={
-          <span className="grid grid-cols-2">
-            {KINDS.map((k) => (
-              <KindArt key={k.kind} kind={k.kind} />
-            ))}
-          </span>
-        }
-        label="Alle"
-        selected={value === 'all'}
-        onClick={() => onChange('all')}
-      />
-      {KINDS.map((k) => (
+    <div className="grid auto-rows-fr grid-cols-3 gap-3 sm:grid-cols-7 sm:gap-2 md:gap-3 lg:flex lg:gap-x-4 xl:gap-x-8">
+      <div className="contents [&_button]:lg:w-32" role="radiogroup" aria-label="Welche Reservierungen anzeigen?">
         <KindButton
-          key={k.kind}
           small
-          art={<KindArt kind={k.kind} />}
-          label={k.label}
-          selected={value === k.kind}
-          disabled={!available(k.kind)}
-          title={available(k.kind) ? undefined : NO_PLACES}
-          onClick={() => onChange(k.kind)}
+          art={
+            <span className="grid grid-cols-2">
+              {KINDS.map((k) => (
+                <KindArt key={k.kind} kind={k.kind} />
+              ))}
+            </span>
+          }
+          label="Alle"
+          selected={value === 'all'}
+          onClick={() => onChange('all')}
         />
-      ))}
+        {KINDS.map((k) => (
+          <KindButton
+            key={k.kind}
+            small
+            art={<KindArt kind={k.kind} />}
+            label={k.label}
+            selected={value === k.kind}
+            disabled={!available(k.kind)}
+            title={available(k.kind) ? undefined : NO_PLACES}
+            onClick={() => onChange(k.kind)}
+          />
+        ))}
+      </div>
+      {children}
     </div>
+  );
+}
+
+/** Action tile for the filter row: as high as the filter buttons and twice as wide */
+export function NewReservationTile({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="col-span-3 flex flex-col overflow-hidden rounded-xl border-2 border-gold-500 bg-gold-500 text-center shadow transition hover:border-gold-400 hover:bg-gold-400 active:scale-[.98] sm:col-span-2 lg:ml-auto lg:w-64"
+    >
+      <span className="relative block w-full flex-1 overflow-hidden">
+        <NewReservationArt />
+      </span>
+      <span className="block w-full py-1 text-sm font-bold text-brand-950 sm:text-xs md:text-sm">Neue Reservierung</span>
+    </button>
   );
 }
 
@@ -118,32 +138,36 @@ function KindButton({ art, label, selected, small, ...rest }: {
       {...rest}
     >
       {art}
-      <span className={clsx('block font-bold', small ? 'py-1 text-sm' : 'py-1.5 text-base', selected ? 'text-white' : 'text-slate-200')}>{label}</span>
+      <span className={clsx('block font-bold', small ? 'py-1 text-sm sm:text-xs md:text-sm' : 'py-1.5 text-base', selected ? 'text-white' : 'text-slate-200')}>{label}</span>
     </button>
   );
 }
 
 // ---------------------------------------------------------------- Illustrations (160 x 100)
 
+const ART_DEFS = (
+  <defs>
+    <radialGradient id="ka-shine" cx="34%" cy="28%" r="75%">
+      <stop offset="0%" stopColor="#fff" stopOpacity=".85" />
+      <stop offset="22%" stopColor="#fff" stopOpacity=".15" />
+      <stop offset="60%" stopColor="#000" stopOpacity="0" />
+      <stop offset="100%" stopColor="#000" stopOpacity=".5" />
+    </radialGradient>
+    <linearGradient id="ka-wood" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stopColor="#9a6135" />
+      <stop offset="100%" stopColor="#4f2d14" />
+    </linearGradient>
+    <linearGradient id="ka-beer" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stopColor="#f7b52c" />
+      <stop offset="100%" stopColor="#d98a0f" />
+    </linearGradient>
+  </defs>
+);
+
 export const KindArt = memo(function KindArt({ kind }: { kind: ReservationKind }) {
   return (
     <svg viewBox="0 3 160 94" className="block w-full" aria-hidden="true">
-      <defs>
-        <radialGradient id="ka-shine" cx="34%" cy="28%" r="75%">
-          <stop offset="0%" stopColor="#fff" stopOpacity=".85" />
-          <stop offset="22%" stopColor="#fff" stopOpacity=".15" />
-          <stop offset="60%" stopColor="#000" stopOpacity="0" />
-          <stop offset="100%" stopColor="#000" stopOpacity=".5" />
-        </radialGradient>
-        <linearGradient id="ka-wood" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#9a6135" />
-          <stop offset="100%" stopColor="#4f2d14" />
-        </linearGradient>
-        <linearGradient id="ka-beer" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0%" stopColor="#f7b52c" />
-          <stop offset="100%" stopColor="#d98a0f" />
-        </linearGradient>
-      </defs>
+      {ART_DEFS}
       {ART[kind]}
     </svg>
   );
@@ -229,6 +253,43 @@ const ringPiece = (r1: number, r2: number, i: number) => {
 };
 const DART_NUMBERS = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
 
+/** centre 80/50, radius 46 */
+const DART_BOARD = (
+  <>
+    <circle cx="82" cy="53" r="46" fill="rgba(0,0,0,.4)" />
+    <circle cx="80" cy="50" r="46" fill="#151515" stroke="#3a3a3a" strokeWidth="1" />
+    {DART_NUMBERS.map((n, i) => (
+      <g key={n}>
+        <path d={ringPiece(5, 35, i)} fill={i % 2 ? '#f2e4c2' : '#1b1b1b'} />
+        <path d={ringPiece(20, 23.5, i)} fill={i % 2 ? '#15833f' : '#d21f2f'} />
+        <path d={ringPiece(33.5, 37, i)} fill={i % 2 ? '#15833f' : '#d21f2f'} />
+        <text
+          x={80 + 41.2 * Math.sin((i * 18 * Math.PI) / 180)}
+          y={50 - 41.2 * Math.cos((i * 18 * Math.PI) / 180) + 2}
+          textAnchor="middle"
+          fontSize="5.6"
+          fontWeight="700"
+          fill="#f5f5f5"
+        >
+          {n}
+        </text>
+      </g>
+    ))}
+    <circle cx="80" cy="50" r="5.4" fill="#15833f" stroke="#c9c9c9" strokeWidth=".5" />
+    <circle cx="80" cy="50" r="2.5" fill="#d21f2f" />
+  </>
+);
+
+/** x 44-70, y 23-56 */
+const BEER = (
+  <>
+    <path d="M62 35 H67 Q70 35 70 39 V45 Q70 49 67 49 H62" fill="none" stroke="#f4f1e6" strokeWidth="3" />
+    <rect x="46" y="31" width="17" height="25" rx="2.5" fill="url(#ka-beer)" stroke="#f9e6b8" strokeWidth="1.4" />
+    <path d="M51 37 V51 M56.5 37 V51" stroke="#ffe08a" strokeWidth="1.6" opacity=".8" />
+    <path d="M44 33 Q43 27 49 27.5 Q52 23 57 26 Q64 24 65 30 Q65 34 61 34 H47 Q44 35 44 33 Z" fill="#fffdf4" />
+  </>
+);
+
 const ART: Record<ReservationKind, ReactNode> = {
   pool: (
     <Cloth kind="pool">
@@ -278,10 +339,7 @@ const ART: Record<ReservationKind, ReactNode> = {
       <rect x="35" y="56" width="90" height="8" rx="3" fill="url(#ka-wood)" />
       <rect x="35" y="56" width="90" height="2" rx="1" fill="#d39a62" />
       {/* beer */}
-      <path d="M62 35 H67 Q70 35 70 39 V45 Q70 49 67 49 H62" fill="none" stroke="#f4f1e6" strokeWidth="3" />
-      <rect x="46" y="31" width="17" height="25" rx="2.5" fill="url(#ka-beer)" stroke="#f9e6b8" strokeWidth="1.4" />
-      <path d="M51 37 V51 M56.5 37 V51" stroke="#ffe08a" strokeWidth="1.6" opacity=".8" />
-      <path d="M44 33 Q43 27 49 27.5 Q52 23 57 26 Q64 24 65 30 Q65 34 61 34 H47 Q44 35 44 33 Z" fill="#fffdf4" />
+      {BEER}
       {/* plate with burger */}
       <ellipse cx="85" cy="55" rx="15" ry="2.4" fill="#f6f3ea" />
       <path d="M75 45 Q75 36 85 36 Q95 36 95 45 Z" fill="#dd9540" />
@@ -302,27 +360,7 @@ const ART: Record<ReservationKind, ReactNode> = {
         <stop offset="100%" stopColor="#3a1425" />
       </radialGradient>
       <rect width="160" height="100" fill="url(#ka-wall)" />
-      <circle cx="82" cy="53" r="46" fill="rgba(0,0,0,.4)" />
-      <circle cx="80" cy="50" r="46" fill="#151515" stroke="#3a3a3a" strokeWidth="1" />
-      {DART_NUMBERS.map((n, i) => (
-        <g key={n}>
-          <path d={ringPiece(5, 35, i)} fill={i % 2 ? '#f2e4c2' : '#1b1b1b'} />
-          <path d={ringPiece(20, 23.5, i)} fill={i % 2 ? '#15833f' : '#d21f2f'} />
-          <path d={ringPiece(33.5, 37, i)} fill={i % 2 ? '#15833f' : '#d21f2f'} />
-          <text
-            x={80 + 41.2 * Math.sin((i * 18 * Math.PI) / 180)}
-            y={50 - 41.2 * Math.cos((i * 18 * Math.PI) / 180) + 2}
-            textAnchor="middle"
-            fontSize="5.6"
-            fontWeight="700"
-            fill="#f5f5f5"
-          >
-            {n}
-          </text>
-        </g>
-      ))}
-      <circle cx="80" cy="50" r="5.4" fill="#15833f" stroke="#c9c9c9" strokeWidth=".5" />
-      <circle cx="80" cy="50" r="2.5" fill="#d21f2f" />
+      {DART_BOARD}
       {/* dart in the bull's eye */}
       <g transform="translate(81 49) rotate(-35)">
         <path d="M2 4 H46" stroke="rgba(0,0,0,.35)" strokeWidth="4" strokeLinecap="round" />
@@ -336,3 +374,48 @@ const ART: Record<ReservationKind, ReactNode> = {
     </>
   ),
 };
+
+/** Calendar with a plus, surrounded by everything that can be reserved. Always shown whole; the background runs on to the edges. */
+const NewReservationArt = memo(function NewReservationArt() {
+  const days = [CLOTH.pool[0], '#e2e8f0', CLOTH.snooker[0], '#e2e8f0', '#f0a02c', '#e2e8f0', '#d94f8a', '#e2e8f0', CLOTH.pool[0], '#f0a02c', '#e2e8f0', CLOTH.snooker[0]];
+  return (
+    <svg viewBox="0 0 300 92" className="absolute inset-0 h-full w-full overflow-visible" aria-hidden="true">
+      {ART_DEFS}
+      <defs>
+        <linearGradient id="ka-new" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="300" y2="0">
+          <stop offset="0%" stopColor="#0e8fc4" />
+          <stop offset="38%" stopColor="#5a4fd0" />
+          <stop offset="70%" stopColor="#c23a86" />
+          <stop offset="100%" stopColor="#f08a2c" />
+        </linearGradient>
+        <radialGradient id="ka-new-glow">
+          <stop offset="0%" stopColor="#fff" stopOpacity=".55" />
+          <stop offset="100%" stopColor="#fff" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <rect x="-300" y="-100" width="900" height="292" fill="url(#ka-new)" />
+      <circle cx="150" cy="46" r="85" fill="url(#ka-new-glow)" />
+      {/* pool and snooker */}
+      <Cue x1={84} y1={17} x2={-12} y2={43} />
+      <Ball x={25.5} y={65.5} r={17} color="#f2b705" n={9} striped />
+      <Ball x={62.5} y={63.5} r={17} color="#141414" n={8} />
+      <Ball x={91.5} y={74.5} r={9} color="#c3121f" />
+      {/* dart and gastro */}
+      <g transform="translate(163 9) scale(.74)">{DART_BOARD}</g>
+      <g transform="translate(212 -5) scale(1.12 1.6)">{BEER}</g>
+      {/* calendar */}
+      <rect x="117" y="13" width="70" height="74" rx="7" fill="rgba(0,0,0,.3)" />
+      <rect x="114" y="10" width="70" height="74" rx="7" fill="#fff" />
+      <path d="M114 28 V17 Q114 10 121 10 H177 Q184 10 184 17 V28 Z" fill="#dc2638" />
+      {[130, 168].map((x) => (
+        <rect key={x} x={x - 2.5} y="4" width="5" height="14" rx="2.5" fill="#f1f5f9" stroke="#475569" strokeWidth="1" />
+      ))}
+      {days.map((c, i) => (
+        <rect key={i} x={120 + (i % 4) * 15} y={34 + Math.floor(i / 4) * 16} width="12" height="12" rx="2.5" fill={c} />
+      ))}
+      {/* plus */}
+      <circle cx="184" cy="72" r="16" fill="#16a34a" stroke="#fff" strokeWidth="3" />
+      <path d="M184 63.5 V80.5 M175.5 72 H192.5" stroke="#fff" strokeWidth="5" strokeLinecap="round" />
+    </svg>
+  );
+});

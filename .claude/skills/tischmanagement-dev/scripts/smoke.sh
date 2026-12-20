@@ -62,7 +62,7 @@ REASON=$(curl -sf -b "$DIR/admin" "$B/api/config" | jget "d['cancelReasons'][0][
 res=$(curl -sf -b "$DIR/desk" "${J[@]}" -d "{\"reasonId\":$REASON,\"charge\":false}" "$B/api/sessions/$SID2/cancel" | jget "(d['session']['status'], d['session']['total_cents'], d['session']['receipt_no'])")
 [ "$res" = "('cancelled', 0, None)" ] || fail "free cancel gave $res"; ok "free cancellation (no receipt number used)"
 
-# desk team: once there are names, a cancellation needs one; reservations of tables and places (dart, gastro)
+# desk team: once there are names, cancelling a running table needs one; reservations of tables and places (dart, gastro)
 status() { curl -s -o /dev/null -w '%{http_code}' -b "$DIR/$1" "${J[@]}" "${@:3}" "$B/api/$2"; }
 STAFF=$(curl -sf -b "$DIR/admin" "${J[@]}" -d '{"name":"Smoke Anna"}' "$B/api/admin/staff" | jget "d['id']")
 SID3=$(curl -sf -b "$DIR/desk" "${J[@]}" -d "{\"tableId\":$POOL,\"categoryId\":$CAT,\"persons\":1}" "$B/api/sessions" | jget "d['session']['id']")
@@ -83,10 +83,9 @@ for m in 'smoke' ''; do [ "$(status desk reservations -d "{\"placeId\":$GASTRO,$
 [ "$(status admin admin/places -X PUT -d '{"dart":0,"gastro":4}')" = 409 ] || fail "reserved dart board must not be removed"
 res=$(curl -sf -b "$DIR/desk" "$B/api/reservations?from=${DAY}T00:00:00Z&to=${DAY}T23:00:00Z" | jget "sorted(r['kind'] for r in d)")
 [ "$res" = "['dart', 'gastro', 'pool']" ] || fail "calendar shows $res"; ok "reservations for dart, gastro and pool"
-[ "$(status desk "reservations/$RID/status" -d '{"status":"cancelled"}')" = 400 ] || fail "cancelled reservation without a name should be 400"
-[ "$(status desk "reservations/$RID/status" -d "{\"status\":\"cancelled\",\"staffId\":$STAFF}")" = 200 ] || fail "cancel reservation"
+[ "$(status desk "reservations/$RID/status" -d '{"status":"cancelled"}')" = 200 ] || fail "cancel reservation"
 res=$(curl -sf -b "$DIR/desk" "$B/api/reservations?from=${DAY}T00:00:00Z&to=${DAY}T23:00:00Z&includeCancelled=true" | jget "[(r['status'], r['cancelled_by_name'], r['cancelled_at'] is not None) for r in d if r['id']==$RID]")
-[ "$res" = "[('cancelled', 'Smoke Anna', True)]" ] || fail "cancelled reservation: $res"; ok "cancelled reservation keeps the name"
+[ "$res" = "[('cancelled', None, True)]" ] || fail "cancelled reservation: $res"; ok "reservation is cancelled without a name"
 RID2=$(curl -sf -b "$DIR/desk" "${J[@]}" -d "{\"placeId\":$DART,$slot}" "$B/api/reservations" | jget "d['id']") || fail "cancelled slot must be free again"
 [ "$(status desk "reservations/$RID/status" -d '{"status":"booked"}')" = 409 ] || fail "reactivating into a taken slot should be 409"; ok "cancelled slot can be booked again"
 PSQL "delete from reservations where starts_at::date between '${DAY}'::date and '${DAY}'::date + 1; update staff set active=false where id=$STAFF"
