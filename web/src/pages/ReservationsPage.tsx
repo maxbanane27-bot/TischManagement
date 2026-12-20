@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
-import { CheckCircle2, ChevronLeft, ChevronRight, Mail, Phone, Search, Users, X } from 'lucide-react';
+import { CheckCircle2, ChevronLeft, ChevronRight, Mail, Phone, Repeat, Search, Users, X } from 'lucide-react';
 import { api, qs } from '../lib/api';
 import { useConfig, useNow } from '../lib/hooks';
 import { addDays, fmtDate, fmtDateTime, fmtTime, fmtWeekdayDate, isoDate, TZ } from '../lib/format';
-import type { Member, Reservation, ReservationKind } from '../lib/types';
+import type { Member, Reservation, ReservationKind, SeriesResult } from '../lib/types';
 import { Badge, Button, Field, Loading, Modal, PageHeader, Stepper, useErrorToast, useToast } from '../components/ui';
 import { MemberPicker } from '../components/MemberPicker';
 import { bookables, isPlace, KindFilter, kindInfo, KindPicker, KINDS, NewReservationTile, type KindFilterValue } from '../components/ReservationKinds';
@@ -29,6 +29,17 @@ function CancelledBy({ r }: { r: Partial<Reservation> }) {
       {fmtDateTime(r.cancelled_at)}
     </span>
   );
+}
+
+/** "Jeden Montag", "Jeden 2. Montag" */
+function everyLabel(weeks: number, day: string | Date) {
+  const weekday = new Date(day).toLocaleDateString('de-AT', { weekday: 'long', timeZone: TZ });
+  return `Jeden ${weeks > 1 ? `${weeks}. ` : ''}${weekday}`;
+}
+
+function SeriesIcon({ r }: { r: Reservation }) {
+  if (!r.series_id) return null;
+  return <Repeat className="ml-1.5 inline h-3.5 w-3.5 shrink-0 opacity-80" aria-label="Serientermin" />;
 }
 
 export function ReservationsPage() {
@@ -174,6 +185,7 @@ export function ReservationsPage() {
                     </td>
                     <td className="font-medium">
                       {r.customer_name}
+                      <SeriesIcon r={r} />
                       {r.member_name && r.member_name !== r.customer_name && <span className="ml-1 text-slate-400">· {r.member_name}</span>}
                     </td>
                     <td>{r.persons}</td>
@@ -251,6 +263,7 @@ export function ReservationsPage() {
                           <div className="flex items-center gap-1 truncate">
                             {r.status === 'checked_in' && <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-label="Eingecheckt" />}
                             <span className="truncate">{r.customer_name}</span>
+                            <SeriesIcon r={r} />
                           </div>
                           <div className="truncate font-normal opacity-90">
                             {fmtTime(r.starts_at)}–{fmtTime(r.ends_at)} · {r.persons} P.
@@ -307,7 +320,10 @@ export function ReservationsPage() {
                 <td>
                   {r.table_number} <span className="text-slate-400">({r.type_name})</span>
                 </td>
-                <td>{r.member_name ?? r.customer_name}</td>
+                <td>
+                  {r.member_name ?? r.customer_name}
+                  <SeriesIcon r={r} />
+                </td>
                 <td>{r.persons}</td>
                 <td>
                       {r.phone}
@@ -360,8 +376,22 @@ export function ReservationDialog({ initial, onClose }: { initial: DialogInit; o
   const [cancelOpen, setCancelOpen] = useState(false);
   const readOnly = editing && initial.status !== 'booked';
 
+  // Series: the same slot every n weeks (0 = single reservation), three months unless another end is chosen
+  const [everyWeeks, setEveryWeeks] = useState(0);
+  const [chosenUntil, setUntil] = useState<string | null>(null);
+  const until = chosenUntil ?? (date ? addDays(date, 12 * 7) : '');
+  const lastUntil = date ? addDays(date, 52 * 7) : '';
+  const seriesDates =
+    everyWeeks && date && until >= date && until <= lastUntil
+      ? Math.floor((Date.parse(until) - Date.parse(date)) / (everyWeeks * 7 * 86_400_000)) + 1
+      : 0;
+  const seriesDay = (n: number) => addDays(date, n * everyWeeks * 7);
+  const inOpenSeries = editing && (initial.series_open ?? 0) > 1;
+  const [askScope, setAskScope] = useState(false);
+  const [taken, setTaken] = useState<SeriesResult | null>(null);
+
   // Missing fields are framed red only after the first attempt to save; the frame goes away as soon as a field is filled
-  const missing = { target: !targetId, date: !date, time: !time, name: !name.trim(), email: !emailOk };
+  const missing = { target: !targetId, date: !date, time: !time, until: everyWeeks > 0 && seriesDates < 2, name: !name.trim(), email: !emailOk };
   const [attempts, setAttempts] = useState(0);
   const invalid = (field: keyof typeof missing) => (attempts > 0 && missing[field]) || undefined;
   const form = useRef<HTMLFieldSetElement>(null);
@@ -375,7 +405,7 @@ export function ReservationDialog({ initial, onClose }: { initial: DialogInit; o
   };
 
   const save = useMutation({
-    mutationFn: () => {
+    mutationFn: async ({ following, skipConflicts }: { following?: boolean; skipConflicts?: boolean }): Promise<SeriesResult | null> => {
       const starts = new Date(`${date}T${time}:00`);
       const ends = new Date(starts.getTime() + duration * 60_000);
       const body = {
@@ -389,17 +419,24 @@ export function ReservationDialog({ initial, onClose }: { initial: DialogInit; o
         endsAt: ends.toISOString(),
         notes: notes || null,
       };
-      return editing ? api.put(`/api/reservations/${initial.id}`, body) : api.post('/api/reservations', body);
+      if (!editing && everyWeeks) return api.post<SeriesResult>('/api/reservations/series', { ...body, everyWeeks, until, skipConflicts });
+      if (following) return api.put<SeriesResult>(`/api/reservations/${initial.id}/following`, { ...body, skipConflicts });
+      await (editing ? api.put(`/api/reservations/${initial.id}`, body) : api.post('/api/reservations', body));
+      return null;
     },
-    onSuccess: () => {
+    onSuccess: (series) => {
+      setAskScope(false);
+      if (series?.saved === 0) return setTaken(series); // some dates are taken: ask first
       invalidate();
-      toast(editing ? 'Reservierung geändert' : 'Reservierung angelegt');
+      if (!series) toast(editing ? 'Reservierung geändert' : 'Reservierung angelegt');
+      else if (editing) toast(series.saved === 1 ? '1 Termin geändert' : `${series.saved} Termine geändert`);
+      else toast(`Serie mit ${series.saved} ${series.saved === 1 ? 'Termin' : 'Terminen'} angelegt`);
       onClose();
     },
     onError,
   });
   const setStatus = useMutation({
-    mutationFn: (status: 'cancelled' | 'no_show' | 'booked') => api.post(`/api/reservations/${initial.id}/status`, { status }),
+    mutationFn: (v: { status: 'cancelled' | 'no_show' | 'booked'; following?: boolean }) => api.post(`/api/reservations/${initial.id}/status`, v),
     onSuccess: () => {
       invalidate();
       onClose();
@@ -430,19 +467,27 @@ export function ReservationDialog({ initial, onClose }: { initial: DialogInit; o
               <Button variant="ghost" className="mr-auto text-red-400 hover:bg-red-500/15 hover:text-red-300" onClick={() => setCancelOpen(true)}>
                 Stornieren
               </Button>
-              <Button variant="ghost" onClick={() => setStatus.mutate('no_show')}>
+              <Button variant="ghost" onClick={() => setStatus.mutate({ status: 'no_show' })}>
                 Nicht erschienen
               </Button>
             </>
           )}
           {editing && (initial.status === 'cancelled' || initial.status === 'no_show') && (
-            <Button variant="ghost" className="mr-auto" onClick={() => setStatus.mutate('booked')}>
+            <Button variant="ghost" className="mr-auto" onClick={() => setStatus.mutate({ status: 'booked' })}>
               Wieder aktivieren
             </Button>
           )}
           <Button onClick={onClose}>Abbrechen</Button>
           {!readOnly && (
-            <Button variant="primary" onClick={() => (Object.values(missing).some(Boolean) ? setAttempts((n) => n + 1) : save.mutate())} loading={save.isPending}>
+            <Button
+              variant="primary"
+              onClick={() => {
+                if (Object.values(missing).some(Boolean)) setAttempts((n) => n + 1);
+                else if (inOpenSeries) setAskScope(true);
+                else save.mutate({});
+              }}
+              loading={save.isPending}
+            >
               Speichern
             </Button>
           )}
@@ -453,6 +498,15 @@ export function ReservationDialog({ initial, onClose }: { initial: DialogInit; o
         <div className="mb-4 flex items-center gap-2">
           <Badge color={statusInfo[initial.status!].color}>{statusInfo[initial.status!].label}</Badge>
           <CancelledBy r={initial} />
+        </div>
+      )}
+      {editing && initial.series_id && initial.starts_at && (
+        <div className="mb-3 flex items-center gap-2 rounded-lg bg-white/5 px-3 py-2 text-sm text-slate-300">
+          <Repeat className="h-4 w-4 shrink-0" />
+          <span>
+            <b className="text-white">Serientermin</b> · {everyLabel(initial.series_every_weeks ?? 1, initial.starts_at)}
+            {!readOnly && (inOpenSeries ? ` · noch ${initial.series_open} Termine` : ' · letzter Termin')}
+          </span>
         </div>
       )}
       <div className="mb-3">
@@ -493,18 +547,52 @@ export function ReservationDialog({ initial, onClose }: { initial: DialogInit; o
         <Field label="Datum">
           <input type="date" className="input" aria-invalid={invalid('date')} value={date} onChange={(e) => setDate(e.target.value)} />
         </Field>
-        <Field label="Beginn">
-          <input type="time" className="input" aria-invalid={invalid('time')} value={time} step={900} onChange={(e) => setTime(e.target.value)} />
-        </Field>
-        <Field label="Dauer">
-          <select className="input" value={duration} onChange={(e) => setDuration(Number(e.target.value))}>
-            {[30, 60, 90, 120, 150, 180, 240, 300, 360].concat(duration % 30 ? [duration] : []).map((m) => (
-              <option key={m} value={m}>
-                {m >= 60 ? `${Math.floor(m / 60)} Std.${m % 60 ? ` ${m % 60} Min.` : ''}` : `${m} Min.`}
-              </option>
-            ))}
-          </select>
-        </Field>
+        <div className={clsx('grid gap-x-4 gap-y-2.5 sm:col-span-2', editing ? 'sm:grid-cols-2' : 'sm:grid-cols-3')}>
+          <Field label="Beginn">
+            <input type="time" className="input" aria-invalid={invalid('time')} value={time} step={900} onChange={(e) => setTime(e.target.value)} />
+          </Field>
+          <Field label="Dauer">
+            <select className="input" value={duration} onChange={(e) => setDuration(Number(e.target.value))}>
+              {[30, 60, 90, 120, 150, 180, 240, 300, 360].concat(duration % 30 ? [duration] : []).map((m) => (
+                <option key={m} value={m}>
+                  {m >= 60 ? `${Math.floor(m / 60)} Std.${m % 60 ? ` ${m % 60} Min.` : ''}` : `${m} Min.`}
+                </option>
+              ))}
+            </select>
+          </Field>
+          {!editing && (
+            <Field label="Wiederholung">
+              <select className="input" value={everyWeeks} onChange={(e) => setEveryWeeks(Number(e.target.value))}>
+                <option value={0}>Keine</option>
+                {[1, 2, 3, 4].map((w) => (
+                  <option key={w} value={w}>
+                    {everyLabel(w, `${date || isoDate()}T12:00:00`)}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
+        </div>
+        {everyWeeks > 0 && (
+          <>
+            <Field label="Serie bis einschließlich">
+              <input type="date" className="input" aria-invalid={invalid('until')} min={date} max={lastUntil} value={until} onChange={(e) => setUntil(e.target.value)} />
+            </Field>
+            <p className="flex items-center gap-2 self-end text-sm text-slate-300 sm:min-h-[46px]">
+              <Repeat className="h-4 w-4 shrink-0" />
+              {seriesDates >= 2 ? (
+                <span>
+                  <b className="text-white">{seriesDates} Termine:</b>{' '}
+                  {Array.from({ length: Math.min(3, seriesDates - 1) }, (_, i) => fmtDate(seriesDay(i)).slice(0, 6)).join(', ')}
+                  {seriesDates > 4 ? ' … ' : ', '}
+                  {fmtDate(seriesDay(seriesDates - 1))}
+                </span>
+              ) : (
+                <span className="text-amber-300">Mindestens zwei Termine, höchstens ein Jahr</span>
+              )}
+            </p>
+          </>
+        )}
         <Field label="Name (Pflichtfeld)" className="sm:col-span-2">
           <div className="flex gap-2">
             <input className="input" required aria-invalid={invalid('name')} value={name} onChange={(e) => { setName(e.target.value); setMemberId(null); }} autoFocus={!editing} />
@@ -542,6 +630,55 @@ export function ReservationDialog({ initial, onClose }: { initial: DialogInit; o
           <MemberPicker autoFocus onSelect={pickedMember} />
         </Modal>
       )}
+      {askScope && (
+        <Modal
+          open
+          title="Serientermin ändern"
+          onClose={() => setAskScope(false)}
+          footer={
+            <>
+              <Button onClick={() => setAskScope(false)}>Zurück</Button>
+              <Button variant="primary" onClick={() => save.mutate({ following: true })} disabled={save.isPending}>
+                Diesen und alle folgenden ({initial.series_open})
+              </Button>
+              <Button variant="primary" onClick={() => save.mutate({})} disabled={save.isPending}>
+                Nur diesen Termin
+              </Button>
+            </>
+          }
+        >
+          <p className="text-slate-200">Für welche Termine soll die Änderung gelten?</p>
+          <p className="mt-1 text-sm text-slate-400">In die folgenden Termine wird nur übernommen, was Sie hier geändert haben.</p>
+        </Modal>
+      )}
+      {taken && (
+        <Modal
+          open
+          title={taken.free > 0 ? 'Einige Termine sind schon belegt' : 'Alle Termine sind schon belegt'}
+          onClose={() => setTaken(null)}
+          footer={
+            <>
+              <Button onClick={() => setTaken(null)}>Zurück</Button>
+              {taken.free > 0 && (
+                <Button variant="primary" onClick={() => save.mutate({ following: editing, skipConflicts: true })} loading={save.isPending}>
+                  {taken.free === 1 ? 'Den freien Termin' : `Die ${taken.free} freien Termine`} {editing ? 'ändern' : 'reservieren'}
+                </Button>
+              )}
+            </>
+          }
+        >
+          <p className="mb-2 text-slate-200">Es wurde noch nichts {editing ? 'geändert' : 'gespeichert'}. Bereits reserviert:</p>
+          <ul className="divide-y divide-white/5">
+            {taken.conflicts.map((c) => (
+              <li key={c.starts_at} className="flex gap-4 py-1.5">
+                <span className="num font-semibold">{fmtDate(c.starts_at)}</span>
+                <span className="text-slate-300">{c.taken_by}</span>
+              </li>
+            ))}
+          </ul>
+          {editing && taken.free > 0 && <p className="mt-2 text-sm text-slate-400">Termine, deren neue Zeit belegt ist, bleiben unverändert.</p>}
+        </Modal>
+      )}
       {cancelOpen && (
         <Modal
           open
@@ -550,8 +687,13 @@ export function ReservationDialog({ initial, onClose }: { initial: DialogInit; o
           footer={
             <>
               <Button onClick={() => setCancelOpen(false)}>Zurück</Button>
-              <Button variant="danger" onClick={() => setStatus.mutate('cancelled')} loading={setStatus.isPending}>
-                Reservierung stornieren
+              {(initial.series_open ?? 0) > 1 && (
+                <Button variant="danger" onClick={() => setStatus.mutate({ status: 'cancelled', following: true })} disabled={setStatus.isPending}>
+                  Diesen und alle folgenden ({initial.series_open})
+                </Button>
+              )}
+              <Button variant="danger" onClick={() => setStatus.mutate({ status: 'cancelled' })} loading={setStatus.isPending}>
+                {(initial.series_open ?? 0) > 1 ? 'Nur diesen Termin' : 'Reservierung stornieren'}
               </Button>
             </>
           }

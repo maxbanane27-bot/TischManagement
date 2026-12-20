@@ -285,6 +285,18 @@ export interface Reservation {
   created_by_name: string | null;
   cancelled_by_name: string | null;
   cancelled_at: string | null;
+  /** Set if it belongs to a series ("every Monday") */
+  series_id: number | null;
+  series_every_weeks: number | null;
+  /** Dates of the series still booked from this one on (including it) */
+  series_open: number;
+}
+
+/** Creating or changing several dates of a series - saved = 0: nothing was saved because of the conflicts */
+export interface SeriesResult {
+  saved: number;
+  free: number;
+  conflicts: { starts_at: string; taken_by: string }[];
 }
 
 /** /api/display - everything the customer screen may know */

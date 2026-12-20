@@ -88,6 +88,43 @@ res=$(curl -sf -b "$DIR/desk" "$B/api/reservations?from=${DAY}T00:00:00Z&to=${DA
 [ "$res" = "[('cancelled', None, True)]" ] || fail "cancelled reservation: $res"; ok "reservation is cancelled without a name"
 RID2=$(curl -sf -b "$DIR/desk" "${J[@]}" -d "{\"placeId\":$DART,$slot}" "$B/api/reservations" | jget "d['id']") || fail "cancelled slot must be free again"
 [ "$(status desk "reservations/$RID/status" -d '{"status":"booked"}')" = 409 ] || fail "reactivating into a taken slot should be 409"; ok "cancelled slot can be booked again"
+
+# series: every Monday 17:00 over the clock change (28 March 2032), one date taken, cancel from one date on
+ser() { curl -s -b "$DIR/desk" "${J[@]}" -d "{\"tableId\":$POOL,\"email\":\"smoke@example.com\",\"customerName\":\"Smoke Serie\",\"persons\":2,\"startsAt\":\"2032-03-15T16:00:00Z\",\"endsAt\":\"2032-03-15T18:00:00Z\",\"everyWeeks\":1,\"until\":\"$1\",\"skipConflicts\":$2}" "$B/api/reservations/series"; }
+serlist() { curl -sf -b "$DIR/desk" "$B/api/reservations?from=2032-03-01T00:00:00Z&to=2032-05-01T00:00:00Z" | jget "$1"; }
+[ "$(status desk reservations -d "{\"tableId\":$POOL,\"email\":\"smoke@example.com\",\"customerName\":\"Smoke Belegt\",\"persons\":2,\"startsAt\":\"2032-03-22T17:00:00Z\",\"endsAt\":\"2032-03-22T19:00:00Z\"}")" = 200 ] || fail "reservation in the way of the series"
+ser 2032-03-16 false | grep -q 'mindestens zwei' || fail "a series of one date should be refused"
+res=$(ser 2032-04-12 false | jget "(d['saved'], d['free'], [c['taken_by'] for c in d['conflicts']])")
+[ "$res" = "(0, 4, ['Smoke Belegt'])" ] || fail "series with a taken date: $res"
+[ "$(serlist "len(d)")" = 1 ] || fail "nothing may be saved while dates are taken"
+[ "$(ser 2032-04-12 true | jget "d['saved']")" = 4 ] || fail "series without the taken date"
+res=$(serlist "[(r['starts_at'][5:16], r['series_open']) for r in d if r['series_id']]")
+[ "$res" = "[('03-15T16:00', 4), ('03-29T15:00', 3), ('04-05T15:00', 2), ('04-12T15:00', 1)]" ] || fail "series dates: $res"; ok "series keeps 17:00 over the clock change and skips the taken date"
+SER=$(serlist "[r['id'] for r in d if r['series_id']][1]")
+# edit: one date on its own (19:00, 5 persons), then the 2nd and all following: new name, one day later - the single change stays
+edt() { curl -s -b "$DIR/desk" "${J[@]}" -X PUT -d "{\"tableId\":$POOL,\"email\":\"smoke@example.com\",\"customerName\":\"$2\",\"persons\":$3,\"startsAt\":\"$4:00:00Z\",\"endsAt\":\"$5:00:00Z\",\"skipConflicts\":${6:-false}}" "$B/api/reservations/$1"; }
+serrows() { serlist "[(r['starts_at'][5:13], r['customer_name'][12:], r['persons']) for r in d if r['series_id']]"; }
+SER3=$(serlist "[r['id'] for r in d if r['series_id']][2]")
+edt "$SER3" "Smoke Serie" 5 2032-04-05T17 2032-04-05T19 >/dev/null
+[ "$(edt "$SER/following" "Smoke Serie B" 2 2032-03-30T15 2032-03-30T17 | jget "d['saved']")" = 3 ] || fail "edit the rest of a series"
+res=$(serrows); [ "$res" = "[('03-15T16', '', 2), ('03-30T15', 'B', 2), ('04-06T17', 'B', 5), ('04-13T15', 'B', 2)]" ] || fail "edited series: $res"
+ok "edit one date or the rest of a series, single changes stay"
+# the first date and all following one week later: the first one is in the way of "Smoke Belegt"
+SER1=$(serlist "[r['id'] for r in d if r['series_id']][0]")
+res=$(edt "$SER1/following" "Smoke Serie" 2 2032-03-22T16 2032-03-22T18 | jget "(d['saved'], d['free'], len(d['conflicts']))")
+[ "$res" = "(0, 3, 1)" ] || fail "moving a series onto a taken date: $res"
+[ "$(serrows | grep -c 03-30T15)" = 1 ] || fail "nothing may be changed while dates are taken"
+[ "$(edt "$SER1/following" "Smoke Serie" 2 2032-03-22T16 2032-03-22T18 true | jget "d['saved']")" = 3 ] || fail "move the free dates of a series"
+res=$(serrows); [ "$res" = "[('03-15T16', '', 2), ('04-06T15', 'B', 2), ('04-13T17', 'B', 5), ('04-20T15', 'B', 2)]" ] || fail "moved series: $res"; ok "moving a series leaves taken dates alone"
+# one week later again, but the last date cannot move: the one before would land on it
+[ "$(status desk reservations -d "{\"tableId\":$POOL,\"email\":\"smoke@example.com\",\"customerName\":\"Smoke Belegt\",\"persons\":2,\"startsAt\":\"2032-04-27T16:00:00Z\",\"endsAt\":\"2032-04-27T18:00:00Z\"}")" = 200 ] || fail "second reservation in the way"
+before=$(serrows)
+edt "$SER/following" "Smoke Serie B" 2 2032-04-13T16 2032-04-13T18 true | grep -q 'am 20.04.2032 überschneiden' || fail "overlapping dates of one series should be refused"
+[ "$(serrows)" = "$before" ] || fail "refused edit changed the series"; ok "dates of a series cannot overlap each other"
+PSQL "delete from reservations where customer_name = 'Smoke Belegt' and starts_at > '2032-04-20'"
+[ "$(status desk "reservations/$SER/status" -d '{"status":"cancelled","following":true}')" = 200 ] || fail "cancel rest of series"
+[ "$(serlist "[r['starts_at'][5:10] for r in d]")" = "['03-15', '03-22']" ] || fail "only the first date of the series should be left"; ok "rest of a series can be cancelled"
+PSQL "delete from reservations where customer_name like 'Smoke Serie%' or customer_name = 'Smoke Belegt'"
 PSQL "delete from reservations where starts_at::date between '${DAY}'::date and '${DAY}'::date + 1; update staff set active=false where id=$STAFF"
 
 # birthday and the prepared mail route
