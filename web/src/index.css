@@ -25,6 +25,12 @@
 @layer components {
   .input { @apply w-full rounded-lg border border-white/15 bg-brand-950/60 px-3 py-2.5 text-base text-white shadow-inner shadow-black/20 transition placeholder:text-slate-500 hover:border-white/25 focus:border-gold-500 focus:outline-none focus:ring-2 focus:ring-gold-500/30 disabled:bg-white/5 disabled:text-slate-400; }
   .input[aria-invalid='true'] { @apply border-red-500 ring-2 ring-red-500/60 hover:border-red-500 focus:border-red-500 focus:ring-red-500/60; }
+  /* iPad/iPhone Safari: natively styled date/time fields ignore box-sizing and grow past their column by their
+     own padding, with centred text; without native styling an empty field would collapse, hence the min-height */
+  input[type='date'].input, input[type='time'].input { -webkit-appearance: none; appearance: none; @apply min-w-0; }
+  .input::-webkit-date-and-time-value { min-height: 1.5em; text-align: left; }
+  /* Safari ignores the line height of selects: keep them as high as the text fields next to them */
+  select.input:not([class*='py-']) { min-height: 2.875rem; }
   select.input option { @apply bg-brand-900 text-white; }
   .label { @apply mb-1 block text-sm font-medium text-slate-300; }
   .card { @apply rounded-xl border border-white/[0.08] bg-brand-800 shadow-md shadow-black/20; background-image: linear-gradient(180deg, rgba(255,255,255,.035), transparent 60%); }
