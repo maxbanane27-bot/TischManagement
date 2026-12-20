@@ -6,14 +6,14 @@ import { broadcast } from '../events.js';
 import { getSettings } from '../settings.js';
 import { availableRewards } from '../pricing.js';
 import { HttpError } from '../sessions.js';
-import { birthDate, idParam, optText, parse } from '../util.js';
+import { birthDate, idParam, optEmail, optText, parse } from '../util.js';
 
 const memberBody = z.object({
   memberNo: z.string().trim().max(40).nullish(),
   firstName: z.string().trim().min(1, 'Vorname fehlt').max(80),
   lastName: z.string().trim().min(1, 'Nachname fehlt').max(80),
   phone: z.string().trim().max(40).nullish(),
-  email: z.string().trim().max(120).nullish(),
+  email: optEmail,
   birthday: birthDate,
   birthdayMailConsent: z.boolean().optional(), // left out = unchanged
   categoryId: z.number().int().positive(),

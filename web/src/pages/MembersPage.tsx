@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Search, Star, UserPlus } from 'lucide-react';
+import { Mail, Plus, Search, Star, UserPlus } from 'lucide-react';
 import { api, qs } from '../lib/api';
 import { useConfig, useDebounced, useIsAdmin } from '../lib/hooks';
-import { euro, fmtDate, fmtDateTime, fmtDuration, isoDate, statusLabel } from '../lib/format';
+import { euro, fmtDate, fmtDateTime, fmtDuration, isEmail, isoDate, statusLabel } from '../lib/format';
 import type { Member } from '../lib/types';
 import { Badge, Button, Empty, Field, Loading, Modal, PageHeader, Tabs, Toggle, useErrorToast, useToast } from '../components/ui';
 import { MemberAvatar } from '../components/MemberPicker';
@@ -72,6 +72,10 @@ export function MembersPage() {
                   {m.member_no && `${m.member_no} · `}
                   {m.club_name ?? 'kein Club'}
                 </div>
+                <div className="flex items-center gap-1 text-sm text-slate-400">
+                  <Mail className="h-4 w-4 shrink-0" />
+                  <span className="truncate">{m.email || 'keine E-Mail'}</span>
+                </div>
                 <div className="mt-1 flex flex-wrap items-center gap-2">
                   <Badge color="slate">
                     <span className="h-2 w-2 rounded-full" style={{ background: m.category_color }} />
@@ -102,6 +106,9 @@ export function MemberDialog({ id, onClose }: { id: number | null; onClose: () =
   const { data: detail } = useQuery({ queryKey: ['member', id], queryFn: () => api.get<MemberDetail>(`/api/members/${id}`), enabled: id !== null });
 
   const [form, setForm] = useState({ memberNo: '', firstName: '', lastName: '', phone: '', email: '', birthday: '', birthdayMailConsent: false, categoryId: 0, clubId: 0, notes: '', active: true });
+  // optional, but used for reservations: an incomplete address is framed red on the first attempt to save
+  const emailOk = !form.email.trim() || isEmail(form.email);
+  const [attempted, setAttempted] = useState(false);
   const [photo, setPhoto] = useState<string | null>(null);
   const [photoChanged, setPhotoChanged] = useState(false);
 
@@ -169,7 +176,7 @@ export function MemberDialog({ id, onClose }: { id: number | null; onClose: () =
         tab === 'daten' && (
           <>
             <Button onClick={onClose}>Abbrechen</Button>
-            <Button variant="primary" onClick={() => save.mutate()} loading={save.isPending} disabled={!form.firstName.trim() || !form.lastName.trim()}>
+            <Button variant="primary" onClick={() => (emailOk ? save.mutate() : setAttempted(true))} loading={save.isPending} disabled={!form.firstName.trim() || !form.lastName.trim()}>
               Speichern
             </Button>
           </>
@@ -242,8 +249,16 @@ export function MemberDialog({ id, onClose }: { id: number | null; onClose: () =
             <Field label="Geburtsdatum">
               <input className="input" type="date" min="1900-01-01" max={isoDate()} value={form.birthday} onChange={set('birthday')} />
             </Field>
-            <Field label="E-Mail">
-              <input className="input" type="email" value={form.email} onChange={set('email')} />
+            <Field
+              label={
+                <span className="flex">
+                  E-Mail
+                  {!emailOk && <span className="ml-auto text-amber-300">noch nicht vollständig</span>}
+                </span>
+              }
+              hint="Wird bei Reservierungen für dieses Mitglied verwendet"
+            >
+              <input className="input" type="email" maxLength={120} aria-invalid={(attempted && !emailOk) || undefined} value={form.email} onChange={set('email')} />
             </Field>
             <label className="flex min-h-[44px] cursor-pointer select-none items-start gap-3 rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 sm:col-span-2">
               <input

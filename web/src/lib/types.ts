@@ -276,6 +276,8 @@ export interface Reservation {
   email: string | null;
   member_id: number | null;
   member_name: string | null;
+  /** Address stored with the member (the reservation has its own) */
+  member_email: string | null;
   persons: number;
   starts_at: string;
   ends_at: string;

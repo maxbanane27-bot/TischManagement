@@ -4,7 +4,7 @@ import clsx from 'clsx';
 import { CheckCircle2, ChevronLeft, ChevronRight, Mail, Phone, Repeat, Search, Users, X } from 'lucide-react';
 import { api, qs } from '../lib/api';
 import { useConfig, useNow } from '../lib/hooks';
-import { addDays, fmtDate, fmtDateTime, fmtTime, fmtWeekdayDate, isoDate, TZ } from '../lib/format';
+import { addDays, fmtDate, fmtDateTime, fmtTime, fmtWeekdayDate, isEmail, isoDate, TZ } from '../lib/format';
 import type { Member, Reservation, ReservationKind, SeriesResult } from '../lib/types';
 import { Badge, Button, Field, Loading, Modal, PageHeader, Stepper, useErrorToast, useToast } from '../components/ui';
 import { MemberPicker } from '../components/MemberPicker';
@@ -367,11 +367,17 @@ export function ReservationDialog({ initial, onClose }: { initial: DialogInit; o
   );
   const [name, setName] = useState(initial.customer_name ?? '');
   const [phone, setPhone] = useState(initial.phone ?? '');
-  const [email, setEmail] = useState(initial.email ?? '');
-  const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim());
+  const [email, setEmail] = useState(initial.email ?? initial.member_email ?? '');
+  const emailOk = isEmail(email);
   const [persons, setPersons] = useState(initial.persons ?? 2);
   const [notes, setNotes] = useState(initial.notes ?? '');
   const [memberId, setMemberId] = useState<number | null>(initial.member_id ?? null);
+  // contact data that came from the linked member, so it goes away again when another member is picked
+  const [fromMember, setFromMember] = useState({ phone: initial.member_id ? initial.phone : null, email: initial.member_id ? initial.email : null });
+  // a member without a usable address: offer to store the one typed here
+  const [memberEmail, setMemberEmail] = useState(initial.member_email ?? null);
+  const [keepEmail, setKeepEmail] = useState(!editing);
+  const offerKeepEmail = memberId !== null && !isEmail(memberEmail);
   const [pickMember, setPickMember] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const readOnly = editing && initial.status !== 'booked';
@@ -414,6 +420,7 @@ export function ReservationDialog({ initial, onClose }: { initial: DialogInit; o
         phone: phone || null,
         email: email.trim(),
         memberId,
+        saveEmailToMember: offerKeepEmail && keepEmail,
         persons,
         startsAt: starts.toISOString(),
         endsAt: ends.toISOString(),
@@ -449,8 +456,12 @@ export function ReservationDialog({ initial, onClose }: { initial: DialogInit; o
   const pickedMember = (m: Member) => {
     setMemberId(m.id);
     setName(`${m.first_name} ${m.last_name}`);
-    if (m.phone) setPhone(m.phone);
-    if (m.email) setEmail(m.email);
+    // the member's own data; something typed by hand only stays if the member has none
+    if (m.phone || phone === fromMember.phone) setPhone(m.phone ?? '');
+    if (m.email || email === fromMember.email) setEmail(m.email ?? '');
+    setFromMember({ phone: m.phone, email: m.email });
+    setMemberEmail(m.email);
+    setKeepEmail(true);
     setPickMember(false);
   };
 
@@ -605,16 +616,24 @@ export function ReservationDialog({ initial, onClose }: { initial: DialogInit; o
         <Field label={<span className="flex items-center gap-1"><Phone className="h-4 w-4" /> Telefon</span>}>
           <input className="input" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
         </Field>
-        <Field
-          label={
-            <span className="flex items-center gap-1">
-              <Mail className="h-4 w-4" /> E-Mail (Pflichtfeld)
-              {!readOnly && email.trim() && !emailOk && <span className="ml-auto text-amber-300">noch nicht vollständig</span>}
-            </span>
-          }
-        >
-          <input className="input" type="email" required aria-invalid={invalid('email')} maxLength={120} value={email} onChange={(e) => setEmail(e.target.value)} />
-        </Field>
+        <div>
+          <Field
+            label={
+              <span className="flex items-center gap-1">
+                <Mail className="h-4 w-4" /> E-Mail (Pflichtfeld)
+                {!readOnly && email.trim() && !emailOk && <span className="ml-auto text-amber-300">noch nicht vollständig</span>}
+              </span>
+            }
+          >
+            <input className="input" type="email" required aria-invalid={invalid('email')} maxLength={120} value={email} onChange={(e) => setEmail(e.target.value)} />
+          </Field>
+          {offerKeepEmail && !readOnly && (
+            <label className="flex min-h-[44px] cursor-pointer select-none items-center gap-3 text-sm text-slate-200">
+              <input type="checkbox" className="h-6 w-6 shrink-0 cursor-pointer accent-gold-500" checked={keepEmail} onChange={(e) => setKeepEmail(e.target.checked)} />
+              Auch beim Mitglied speichern
+            </label>
+          )}
+        </div>
         <div>
           <span className="label flex items-center gap-1">
             <Users className="h-4 w-4" /> Personen

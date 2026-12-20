@@ -77,6 +77,7 @@ export function MemberPicker({ onSelect, autoFocus }: { onSelect: (m: Member) =>
                   {m.category_name}
                   {m.club_name && ` · ${m.club_name}`}
                 </div>
+                <div className="truncate text-sm text-slate-400">{m.email || 'keine E-Mail'}</div>
               </div>
               <div className="flex items-center gap-1 text-sm font-semibold text-amber-300">
                 <Star className="h-4 w-4" /> {m.bonus_points}

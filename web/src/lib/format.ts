@@ -53,6 +53,8 @@ export function addDays(date: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+export const isEmail = (v: string | null | undefined) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test((v ?? '').trim());
+
 /** Parse a "12,50" style euro input into cents */
 export function parseEuro(input: string): number | null {
   const v = input.replace(/\s|€/g, '').replace(/\./g, '').replace(',', '.');

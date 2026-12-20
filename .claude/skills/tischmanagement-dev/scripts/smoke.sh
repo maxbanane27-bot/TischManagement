@@ -127,6 +127,17 @@ PSQL "delete from reservations where customer_name = 'Smoke Belegt' and starts_a
 PSQL "delete from reservations where customer_name like 'Smoke Serie%' or customer_name = 'Smoke Belegt'"
 PSQL "delete from reservations where starts_at::date between '${DAY}'::date and '${DAY}'::date + 1; update staff set active=false where id=$STAFF"
 
+# email of a member: must be valid, may be empty, and can be completed by a reservation - but is never replaced by one
+mem() { echo "{\"firstName\":\"Smoke\",\"lastName\":\"Mail\",\"categoryId\":$CAT,\"email\":\"$1\"}"; }
+[ "$(status desk members -d "$(mem smoke@)")" = 400 ] || fail "member with an invalid email should be 400"
+EID=$(curl -sf -b "$DIR/desk" "${J[@]}" -d "$(mem '')" "$B/api/members" | jget "d['id']") || fail "member without email"
+memres() { status desk reservations -d "{\"tableId\":$POOL,\"customerName\":\"Smoke Mail\",\"memberId\":$EID,\"email\":\"$1\",\"saveEmailToMember\":$2,\"persons\":2,\"startsAt\":\"2033-05-0$3T16:00:00Z\",\"endsAt\":\"2033-05-0$3T18:00:00Z\"}"; }
+memmail() { curl -sf -b "$DIR/desk" "$B/api/members/$EID" | jget "d['email']"; }
+[ "$(memres a@example.com false 1)" = 200 ] && [ "$(memmail)" = None ] || fail "email must not be stored without asking"
+[ "$(memres b@example.com true 2)" = 200 ] && [ "$(memmail)" = b@example.com ] || fail "email should be stored with the member"
+[ "$(memres c@example.com true 3)" = 200 ] && [ "$(memmail)" = b@example.com ] || fail "known email of a member must stay"
+PSQL "delete from reservations where member_id = $EID; delete from members where id = $EID"; ok "reservation completes the email of a member"
+
 # birthday and the prepared mail route
 BD="{\"firstName\":\"Smoke\",\"lastName\":\"Geburtstag\",\"categoryId\":$CAT,\"email\":\"smoke@example.com\",\"birthday\":"
 [ "$(status desk members -d "${BD}\"2001-02-30\"}")" = 400 ] || fail "impossible birthday should be 400"

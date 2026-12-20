@@ -15,6 +15,8 @@ const body = z
     phone: z.string().trim().max(40).nullish(),
     email: z.string({ required_error: 'E-Mail fehlt', invalid_type_error: 'E-Mail fehlt' }).trim().min(1, 'E-Mail fehlt').max(120).email('keine gültige E-Mail-Adresse'),
     memberId: z.number().int().positive().nullish(),
+    /** store the email address with the member as well, if none (or an unusable one) is known there */
+    saveEmailToMember: z.boolean().default(false),
     persons: z.number().int().min(1).max(50),
     startsAt: z.string().datetime({ offset: true }),
     endsAt: z.string().datetime({ offset: true }),
@@ -37,7 +39,7 @@ const RESERVATION_SELECT = `
          rs.every_weeks AS series_every_weeks,
          (SELECT count(*)::int FROM reservations f WHERE f.series_id = r.series_id AND f.starts_at >= r.starts_at AND f.status = 'booked') AS series_open,
          u.display_name AS created_by_name, st.name AS cancelled_by_name,
-         CASE WHEN m.id IS NULL THEN NULL ELSE m.first_name || ' ' || m.last_name END AS member_name
+         CASE WHEN m.id IS NULL THEN NULL ELSE m.first_name || ' ' || m.last_name END AS member_name, m.email AS member_email
   FROM reservations r
   LEFT JOIN billiard_tables bt ON bt.id = r.table_id
   LEFT JOIN table_types tt ON tt.id = bt.table_type_id
@@ -52,6 +54,13 @@ interface Slot {
   placeId?: number | null;
   startsAt: string | Date;
   endsAt: string | Date;
+}
+
+/** Never replaces a usable address of the member */
+async function saveMemberEmail(b: z.infer<typeof body>) {
+  if (!b.saveEmailToMember || !b.memberId) return;
+  const row = await one(`UPDATE members SET email = $2 WHERE id = $1 AND coalesce(email, '') !~ '^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$' RETURNING id`, [b.memberId, b.email]);
+  if (row) broadcast('members');
 }
 
 async function assertBookable(s: Slot) {
@@ -109,6 +118,7 @@ export default async function reservationRoutes(app: FastifyInstance) {
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
       [b.tableId ?? null, b.placeId ?? null, b.customerName, b.phone || null, b.memberId ?? null, b.persons, b.startsAt, b.endsAt, b.notes ?? null, req.user!.id, b.email],
     );
+    await saveMemberEmail(b);
     broadcast('reservations', 'floor');
     return { id: row!.id };
   });
@@ -148,7 +158,10 @@ export default async function reservationRoutes(app: FastifyInstance) {
       );
       return { saved: free.length, free: free.length, conflicts };
     });
-    if (result.saved > 0) broadcast('reservations', 'floor');
+    if (result.saved > 0) {
+      await saveMemberEmail(b);
+      broadcast('reservations', 'floor');
+    }
     return result;
   });
 
@@ -223,7 +236,10 @@ export default async function reservationRoutes(app: FastifyInstance) {
       }
       return { saved: free.length, free: free.length, conflicts };
     });
-    if (result.saved > 0) broadcast('reservations', 'floor');
+    if (result.saved > 0) {
+      await saveMemberEmail(b);
+      broadcast('reservations', 'floor');
+    }
     return result;
   });
 
@@ -236,6 +252,7 @@ export default async function reservationRoutes(app: FastifyInstance) {
        WHERE id = $1 AND status = 'booked'`,
       [id, b.tableId ?? null, b.placeId ?? null, b.customerName, b.phone || null, b.memberId ?? null, b.persons, b.startsAt, b.endsAt, b.notes ?? null, b.email],
     );
+    await saveMemberEmail(b);
     broadcast('reservations', 'floor');
     return { id };
   });

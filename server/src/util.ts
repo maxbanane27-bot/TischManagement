@@ -21,4 +21,6 @@ export const birthDate = z
   .refine((v) => v === '' || isRealDate(v), 'Ungültiges Geburtsdatum')
   .refine((v) => v === '' || (v >= '1900-01-01' && v <= new Date().toISOString().slice(0, 10)), 'Ungültiges Geburtsdatum')
   .nullish();
+/** Optional address, e.g. of a member; empty = unknown */
+export const optEmail = z.string().trim().max(120).refine((v) => v === '' || z.string().email().safeParse(v).success, 'keine gültige E-Mail-Adresse').nullish();
 export const optText = z.string().trim().max(2000).nullish();
