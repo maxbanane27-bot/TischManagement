@@ -81,7 +81,7 @@ export function CheckoutScreen({ sessionId, tableNumber, config, onClose }: { se
             <BillView bill={detail!.bill} large running />
             {detail!.session.persons > 1 && (
               <p className="mt-4 text-right text-lg text-slate-300">
-                pro Person ca. <b className="text-white">{euro(Math.ceil(detail!.bill.totalCents / detail!.session.persons))}</b>
+                pro Person <b className="text-white">{euro(Math.ceil(detail!.bill.totalCents / detail!.session.persons))}</b>
               </p>
             )}
           </section>

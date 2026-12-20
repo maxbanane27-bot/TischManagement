@@ -564,7 +564,7 @@ function InterimDialog({ detail, tableNumber, config, onClose }: { detail: Sessi
       <BillView bill={detail.bill} running large />
       {detail.session.persons > 1 && (
         <p className="mt-3 rounded-lg bg-white/5 p-2 text-center text-slate-300">
-          pro Person ca. <b>{euro(Math.ceil(detail.bill.totalCents / detail.session.persons))}</b>
+          pro Person <b>{euro(Math.ceil(detail.bill.totalCents / detail.session.persons))}</b>
         </p>
       )}
     </Modal>

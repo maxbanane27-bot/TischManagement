@@ -168,7 +168,7 @@ function BillScreen({ view }: { view: DisplayView }) {
         </div>
         <p className="cd-fine">
           inkl. {bill.vatPercent.toLocaleString('de-AT')} % MwSt. {euro(bill.vatCents)}
-          {view.persons > 1 && ` · pro Person ca. ${euro(Math.ceil(bill.totalCents / view.persons))}`}
+          {view.persons > 1 && ` · pro Person ${euro(Math.ceil(bill.totalCents / view.persons))}`}
         </p>
         {bonus.enabled && (
           <p className="cd-points">

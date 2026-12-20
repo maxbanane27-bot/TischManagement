@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Mail, Plus, Search, Star, UserPlus } from 'lucide-react';
+import { Plus, Search, UserPlus } from 'lucide-react';
 import { api, qs } from '../lib/api';
 import { useConfig, useDebounced, useIsAdmin } from '../lib/hooks';
 import { euro, fmtDate, fmtDateTime, fmtDuration, isEmail, isoDate, statusLabel } from '../lib/format';
 import type { Member } from '../lib/types';
-import { Badge, Button, Empty, Field, Loading, Modal, PageHeader, Tabs, Toggle, useErrorToast, useToast } from '../components/ui';
+import { Badge, Button, Empty, Field, Loading, Modal, PageHeader, sortRows, SortState, SortTh, Tabs, Toggle, useErrorToast, useToast } from '../components/ui';
 import { MemberAvatar } from '../components/MemberPicker';
 import { PhotoCapture } from '../components/PhotoCapture';
 
@@ -15,6 +15,29 @@ interface MemberDetail extends Member {
   sessions: { id: number; status: string; receipt_no: number | null; started_at: string; billed_minutes: number | null; total_cents: number | null; tables: string }[];
   totals: { visits: number; minutes: number; revenue: number };
 }
+
+type SortKey = 'name' | 'no' | 'club' | 'category' | 'phone' | 'email' | 'bonus' | 'visit';
+
+const byText = (a: string | null, b: string | null) => (a ?? '').localeCompare(b ?? '', 'de', { sensitivity: 'base', numeric: true });
+const byName = (a: Member, b: Member) => byText(a.last_name, b.last_name) || byText(a.first_name, b.first_name);
+const SORTERS: Record<SortKey, (a: Member, b: Member) => number> = {
+  name: byName,
+  no: (a, b) => byText(a.member_no, b.member_no),
+  club: (a, b) => byText(a.club_name, b.club_name) || byName(a, b),
+  category: (a, b) => byText(a.category_name, b.category_name) || byName(a, b),
+  phone: (a, b) => byText(a.phone, b.phone),
+  email: (a, b) => byText(a.email, b.email),
+  bonus: (a, b) => a.bonus_points - b.bonus_points,
+  visit: (a, b) => (a.last_visit ?? '').localeCompare(b.last_visit ?? ''),
+};
+/** Empty values always go last. */
+const isEmpty: Partial<Record<SortKey, (m: Member) => boolean>> = {
+  no: (m) => !m.member_no,
+  club: (m) => !m.club_name,
+  phone: (m) => !m.phone,
+  email: (m) => !m.email,
+  visit: (m) => !m.last_visit,
+};
 
 export function MembersPage() {
   const { data: config } = useConfig();
@@ -27,6 +50,10 @@ export function MembersPage() {
     queryKey: ['members', q, clubId, showInactive],
     queryFn: () => api.get<Member[]>(`/api/members${qs({ search: q, clubId: clubId || undefined, all: showInactive || undefined })}`),
   });
+  const [sort, setSort] = useState<SortState<SortKey> | null>(null);
+  // default: by last name, as delivered by the server
+  const rows = useMemo(() => members && sortRows(members, sort, SORTERS, isEmpty), [members, sort]);
+  const th = (label: string, key: SortKey, align?: 'right') => <SortTh label={label} sortKey={key} sort={sort} onSort={setSort} align={align} />;
 
   return (
     <>
@@ -55,40 +82,55 @@ export function MembersPage() {
         </select>
         <Toggle checked={showInactive} onChange={setShowInactive} label="Inaktive anzeigen" />
       </div>
-      {!members ? (
+      {!rows ? (
         <Loading />
-      ) : members.length === 0 ? (
+      ) : rows.length === 0 ? (
         <Empty>Keine Mitglieder gefunden.</Empty>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-          {members.map((m) => (
-            <button key={m.id} onClick={() => setEditing(m.id)} className="card card-link flex items-center gap-3 p-3 text-left">
-              <MemberAvatar member={m} size={72} />
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-[17px] font-bold">
-                  {m.first_name} {m.last_name}
-                </div>
-                <div className="truncate text-sm text-slate-400">
-                  {m.member_no && `${m.member_no} · `}
-                  {m.club_name ?? 'kein Club'}
-                </div>
-                <div className="flex items-center gap-1 text-sm text-slate-400">
-                  <Mail className="h-4 w-4 shrink-0" />
-                  <span className="truncate">{m.email || 'keine E-Mail'}</span>
-                </div>
-                <div className="mt-1 flex flex-wrap items-center gap-2">
-                  <Badge color="slate">
-                    <span className="h-2 w-2 rounded-full" style={{ background: m.category_color }} />
-                    {m.category_name}
-                  </Badge>
-                  <span className="flex items-center gap-1 text-sm font-semibold text-amber-300">
-                    <Star className="h-4 w-4" /> {m.bonus_points}
-                  </span>
-                  {!m.active && <Badge color="red">inaktiv</Badge>}
-                </div>
-              </div>
-            </button>
-          ))}
+        /* own scroll area limited to the screen height, so the column headers (sort buttons) stay visible */
+        <div className="card overflow-auto" style={{ maxHeight: 'max(24rem, calc(100dvh - 15rem))' }}>
+          <table className="table-std table-sticky [&_td]:align-middle">
+            <thead>
+              <tr>
+                {th('Name', 'name')}
+                {th('Nr.', 'no')}
+                {th('Club', 'club')}
+                {th('Kategorie', 'category')}
+                {th('Telefon', 'phone')}
+                {th('E-Mail', 'email')}
+                {th('Bonus', 'bonus', 'right')}
+                {th('Letzter Besuch', 'visit')}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((m) => (
+                <tr key={m.id} className="cursor-pointer" onClick={() => setEditing(m.id)}>
+                  <td>
+                    <div className="flex items-center gap-3">
+                      <MemberAvatar member={m} size={44} />
+                      {/* for the keyboard; the click bubbles up to the row */}
+                      <button type="button" aria-haspopup="dialog" className="text-left text-base font-bold">
+                        {m.first_name} {m.last_name}
+                      </button>
+                      {!m.active && <Badge color="red">inaktiv</Badge>}
+                    </div>
+                  </td>
+                  <td className="num whitespace-nowrap">{m.member_no || '–'}</td>
+                  <td>{m.club_name ?? '–'}</td>
+                  <td>
+                    <Badge color="slate" className="whitespace-nowrap">
+                      <span className="h-2 w-2 rounded-full" style={{ background: m.category_color }} />
+                      {m.category_name}
+                    </Badge>
+                  </td>
+                  <td className="num whitespace-nowrap">{m.phone || '–'}</td>
+                  <td className="max-w-[16rem] truncate">{m.email || '–'}</td>
+                  <td className="num text-right font-semibold text-amber-300">{m.bonus_points}</td>
+                  <td className="num whitespace-nowrap">{fmtDate(m.last_visit)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
       {editing !== null && <MemberDialog id={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
