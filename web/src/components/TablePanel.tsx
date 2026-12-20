@@ -13,6 +13,7 @@ import { MemberAvatar, MemberPicker } from './MemberPicker';
 import { BillView } from './BillView';
 import { printReceipt, reprintReceipt } from './Receipt';
 import { CheckoutScreen } from './CheckoutScreen';
+import { activeStaff, StaffChoice } from './StaffChoice';
 import { useCustomerDisplay } from '../lib/customerDisplay';
 import { ReservationDialog } from '../pages/ReservationsPage';
 
@@ -576,11 +577,12 @@ function CancelDialog({ sessionId, detail, config, minutes, onClose }: { session
   const onError = useErrorToast();
   const free = minutes <= detail.freeCancelMinutes;
   const [reasonId, setReasonId] = useState<number | null>(null);
+  const [staffId, setStaffId] = useState<number | null>(null);
   const [note, setNote] = useState('');
   const [charge, setCharge] = useState(!free && detail.bill.totalCents > 0);
   const [method, setMethod] = useState<'bar' | 'karte'>('bar');
   const cancel = useMutation({
-    mutationFn: () => api.post<SessionDetail>(`/api/sessions/${sessionId}/cancel`, { reasonId, note: note || null, charge, paymentMethod: charge ? method : undefined }),
+    mutationFn: () => api.post<SessionDetail>(`/api/sessions/${sessionId}/cancel`, { reasonId, staffId, note: note || null, charge, paymentMethod: charge ? method : undefined }),
     onSuccess: (d) => {
       qc.invalidateQueries({ queryKey: ['floor'] });
       toast('Buchung storniert');
@@ -597,7 +599,7 @@ function CancelDialog({ sessionId, detail, config, minutes, onClose }: { session
       footer={
         <>
           <Button onClick={onClose}>Zurück</Button>
-          <Button variant="danger" onClick={() => cancel.mutate()} loading={cancel.isPending} disabled={!reasonId}>
+          <Button variant="danger" onClick={() => cancel.mutate()} loading={cancel.isPending} disabled={!reasonId || (!staffId && activeStaff(config).length > 0)}>
             {charge ? `Stornieren & ${euro(detail.bill.totalCents)} kassieren` : 'Kostenlos stornieren'}
           </Button>
         </>
@@ -607,6 +609,9 @@ function CancelDialog({ sessionId, detail, config, minutes, onClose }: { session
         Laufzeit {minutes} Min. –{' '}
         {free ? `innerhalb der kostenlosen Stornofrist (${detail.freeCancelMinutes} Min.).` : `die kostenlose Stornofrist (${detail.freeCancelMinutes} Min.) ist abgelaufen.`} Aktueller Stand:{' '}
         <b>{euro(detail.bill.totalCents)}</b>
+      </div>
+      <div className="mb-4">
+        <StaffChoice config={config} value={staffId} onChange={setStaffId} />
       </div>
       <h3 className="label">Stornogrund</h3>
       <ChoiceGrid

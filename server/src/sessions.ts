@@ -29,6 +29,7 @@ export interface SessionRow {
   receipt_no: number | null;
   cancel_reason: string | null;
   cancel_note: string | null;
+  cancelled_by_name: string | null;
   total_cents: number | null;
   bonus_points_earned: number | null;
   bonus_points_redeemed: number | null;
@@ -41,14 +42,15 @@ const SESSION_SELECT = `
   SELECT s.*, cc.name AS category_name,
          CASE WHEN m.id IS NULL THEN NULL ELSE m.first_name || ' ' || m.last_name END AS member_name,
          m.member_no, (m.photo IS NOT NULL) AS member_has_photo, cl.name AS club_name, cr.label AS cancel_reason,
-         u1.display_name AS started_by_name, u2.display_name AS ended_by_name
+         u1.display_name AS started_by_name, u2.display_name AS ended_by_name, st.name AS cancelled_by_name
   FROM sessions s
   JOIN customer_categories cc ON cc.id = s.customer_category_id
   LEFT JOIN members m ON m.id = s.member_id
   LEFT JOIN clubs cl ON cl.id = m.club_id
   LEFT JOIN cancel_reasons cr ON cr.id = s.cancel_reason_id
   LEFT JOIN users u1 ON u1.id = s.started_by
-  LEFT JOIN users u2 ON u2.id = s.ended_by`;
+  LEFT JOIN users u2 ON u2.id = s.ended_by
+  LEFT JOIN staff st ON st.id = s.cancelled_by_staff_id`;
 
 export async function getSessionRow(id: number, db: Queryable = pool): Promise<SessionRow> {
   const row = await one<SessionRow>(`${SESSION_SELECT} WHERE s.id = $1`, [id], db);
@@ -298,7 +300,7 @@ async function finalize(
   bill: Bill,
   now: Date,
   status: 'finished' | 'cancelled',
-  extra: { paymentMethod: string | null; userId: number; pointsEarned: number; pointsRedeemed: number; cancelReasonId?: number; cancelNote?: string | null },
+  extra: { paymentMethod: string | null; userId: number; pointsEarned: number; pointsRedeemed: number; cancelReasonId?: number; cancelNote?: string | null; cancelledByStaffId?: number | null },
 ) {
   const settings = await getSettings(c);
   for (const sg of bill.segments) {
@@ -314,13 +316,13 @@ async function finalize(
        billed_minutes = $6, time_cents = $7, items_cents = $8, discount_cents = $9, bonus_minutes_redeemed = $10,
        bonus_points_redeemed = $11, bonus_points_earned = $12, total_cents = $13, vat_percent = $14,
        payment_method = $15, paid_at = CASE WHEN $15::text IS NULL THEN NULL ELSE $3::timestamptz END, receipt_no = $16,
-       cancel_reason_id = $17, cancel_note = $18
+       cancel_reason_id = $17, cancel_note = $18, cancelled_by_staff_id = $19
      WHERE id = $1`,
     [
       sessionId, status, now, businessDate(now, settings.billing.dayChangeHour), extra.userId,
       bill.billedMinutes, bill.timeCents, bill.itemsCents, bill.discountCents, bill.bonusMinutes,
       extra.pointsRedeemed, extra.pointsEarned, bill.totalCents, bill.vatPercent,
-      extra.paymentMethod, receipt?.n ?? null, extra.cancelReasonId ?? null, extra.cancelNote ?? null,
+      extra.paymentMethod, receipt?.n ?? null, extra.cancelReasonId ?? null, extra.cancelNote ?? null, extra.cancelledByStaffId ?? null,
     ],
   );
   if (extra.paymentMethod && bill.totalCents > 0) {
@@ -379,9 +381,20 @@ export async function checkout(sessionId: number, input: { paymentMethod: 'bar' 
   });
 }
 
+/**
+ * Who cancels? A name from the desk team is required as soon as there are names to choose from
+ * (an empty list must not block the desk).
+ */
+export async function cancellingStaff(staffId: number | null | undefined, db: Queryable = pool): Promise<number | null> {
+  const team = await q<{ id: number }>('SELECT id FROM staff WHERE active', [], db);
+  if (team.length === 0) return null;
+  if (!team.some((s) => s.id === staffId)) throw new HttpError(400, 'Bitte auswählen, wer storniert');
+  return staffId!;
+}
+
 export async function cancelSession(
   sessionId: number,
-  input: { reasonId: number; note?: string | null; charge: boolean; paymentMethod?: 'bar' | 'karte' | 'sonstige' },
+  input: { reasonId: number; staffId?: number | null; note?: string | null; charge: boolean; paymentMethod?: 'bar' | 'karte' | 'sonstige' },
   userId: number,
 ) {
   return tx(async (c) => {
@@ -389,6 +402,7 @@ export async function cancelSession(
     const settings = await getSettings(c);
     const reason = await one('SELECT 1 FROM cancel_reasons WHERE id = $1', [input.reasonId], c);
     if (!reason) throw new HttpError(400, 'Bitte einen Stornogrund auswählen');
+    const cancelledByStaffId = await cancellingStaff(input.staffId, c);
     const now = new Date();
     const segments = await loadSegments(sessionId, c);
     const items = await loadItems(sessionId, c);
@@ -405,6 +419,7 @@ export async function cancelSession(
       pointsRedeemed: 0,
       cancelReasonId: input.reasonId,
       cancelNote: input.note ?? null,
+      cancelledByStaffId,
     });
     await c.query(`UPDATE reservations SET status = 'booked', session_id = NULL WHERE session_id = $1`, [sessionId]);
     return sessionId;

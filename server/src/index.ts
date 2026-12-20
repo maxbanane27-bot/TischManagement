@@ -15,6 +15,7 @@ import memberRoutes from './routes/members.js';
 import reservationRoutes from './routes/reservations.js';
 import displayRoutes from './routes/display.js';
 import adminRoutes from './routes/admin.js';
+import birthdayRoutes from './routes/birthday.js';
 import reportRoutes from './routes/reports.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -60,6 +61,7 @@ app.register(memberRoutes);
 app.register(reservationRoutes);
 app.register(displayRoutes);
 app.register(adminRoutes);
+app.register(birthdayRoutes);
 app.register(reportRoutes);
 
 // Serve the built web interface

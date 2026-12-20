@@ -20,11 +20,14 @@ npm workspaces: `server/` and `web/`.
 | Start / switch / checkout / cancel logic | `server/src/sessions.ts` (transactions, row locks, receipt counter) |
 | Main screen + session endpoints, receipt search | `server/src/routes/floor.ts` |
 | Admin CRUD, `/api/config`, tariffs, layout, users, opening hours | `server/src/routes/admin.ts` |
+| Reservations: tables or `places` (dart, gastro - reservation only, never in floor/tariffs/payment) | `server/src/routes/reservations.ts`, `web/src/pages/ReservationsPage.tsx`, kinds + pictures in `web/src/components/ReservationKinds.tsx` |
+| Who cancelled (`staff` = names without login, required once any exist) | `cancellingStaff` in `server/src/sessions.ts`, `web/src/components/StaffChoice.tsx` |
+| Birthday mails (prepared, no trigger yet), SMTP | `server/src/birthday.ts`, `server/src/mail.ts`, `server/src/routes/birthday.ts` |
 | Members (photos, bonus adjust), clubs | `server/src/routes/members.ts` |
 | Daily report, statistics/BI SQL | `server/src/routes/reports.ts` |
 | Schema | `server/migrations/NNN_*.sql` (applied in order at startup by `db.ts`) |
 | Default data for a fresh DB | `server/src/seed.ts`, defaults for settings in `server/src/settings.ts` |
-| Opening hours / utilisation | `server/src/opening.ts` (seasons repeat yearly + exception days) |
+| Opening hours / utilisation | `server/src/opening.ts` (seasons with a start date per year; a year without its own uses the latest earlier plan; + exception days), editor in `web/src/components/OpeningAdmin.tsx` |
 | Live refresh between desks | `server/src/events.ts` (SSE `broadcast`) ↔ `web/src/lib/hooks.tsx` (`topicQueries`) |
 | Floor plan, table graphics | `web/src/components/FloorPlan.tsx`, `TableGraphic.tsx` |
 | Table side panel + dialogs | `web/src/components/TablePanel.tsx`, `CheckoutScreen.tsx` |
@@ -105,9 +108,11 @@ Before rebuilding production, make sure a recent backup exists in `./backups` (o
 
 ## Known pitfalls (already hit once)
 
+- Browsers allow 6 connections per server and keep left pages (with their `EventSource`) in the back/forward cache: close long-lived connections on `pagehide`, or the app hangs after ~7 page loads.
 - `@fastify/static` must keep wildcard serving; with `wildcard: false` newly built asset files 404 until restart.
 - Node 20's test runner does not expand `**` globs - test files live directly in `server/src/*.test.ts`.
 - `tsx` without `watch` does not reload - `dev.sh` uses `tsx watch`.
+- Every cancellation carries a desk team name (`cancelled_by_staff_id`, required once `staff` has active names); the daily printout lists them under "Stornierungen im Detail".
 - Free cancellations must not consume a receipt number; paid ones (charged cancellation, checkout) do.
 - `/api/config` is cached for 60 s in the UI (`useConfig`) and refreshed by the `config` SSE topic - broadcast it after admin changes.
 

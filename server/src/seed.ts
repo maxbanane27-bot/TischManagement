@@ -75,14 +75,14 @@ export async function seedIfEmpty(): Promise<void> {
       );
     }
 
-    // Opening hours as published on patricks.at (seasonal)
-    const seasons: [string, number, number, [string, string][]][] = [
-      ['Herbst / Winter', 9, 1, [['17:00', '00:00'], ['17:00', '00:00'], ['17:00', '00:00'], ['17:00', '00:00'], ['17:00', '01:00'], ['13:00', '01:00'], ['13:00', '22:00']]],
-      ['Frühling', 4, 1, [['18:00', '00:00'], ['18:00', '00:00'], ['18:00', '00:00'], ['18:00', '00:00'], ['18:00', '01:00'], ['13:00', '01:00'], ['13:00', '22:00']]],
-      ['Sommer', 6, 1, [['18:00', '00:00'], ['18:00', '00:00'], ['18:00', '00:00'], ['18:00', '00:00'], ['18:00', '01:00'], ['18:00', '01:00'], ['18:00', '22:00']]],
+    // Opening hours as published on patricks.at (seasonal); later years use this plan until they get their own
+    const seasons: [string, string, [string, string][]][] = [
+      ['Herbst / Winter', '2026-09-01', [['17:00', '00:00'], ['17:00', '00:00'], ['17:00', '00:00'], ['17:00', '00:00'], ['17:00', '01:00'], ['13:00', '01:00'], ['13:00', '22:00']]],
+      ['Frühling', '2026-04-01', [['18:00', '00:00'], ['18:00', '00:00'], ['18:00', '00:00'], ['18:00', '00:00'], ['18:00', '01:00'], ['13:00', '01:00'], ['13:00', '22:00']]],
+      ['Sommer', '2026-06-01', [['18:00', '00:00'], ['18:00', '00:00'], ['18:00', '00:00'], ['18:00', '00:00'], ['18:00', '01:00'], ['18:00', '01:00'], ['18:00', '22:00']]],
     ];
-    for (const [name, month, day, hours] of seasons) {
-      const s = await c.query('INSERT INTO opening_seasons (name, start_month, start_day) VALUES ($1,$2,$3) RETURNING id', [name, month, day]);
+    for (const [name, startsOn, hours] of seasons) {
+      const s = await c.query('INSERT INTO opening_seasons (name, starts_on) VALUES ($1,$2) RETURNING id', [name, startsOn]);
       for (let wd = 1; wd <= 7; wd++) {
         const [open, close] = hours[wd - 1];
         await c.query('INSERT INTO opening_hours (season_id, weekday, open_time, close_time) VALUES ($1,$2,$3,$4)', [s.rows[0].id, wd, open, close]);

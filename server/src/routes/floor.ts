@@ -140,7 +140,7 @@ export default async function floorRoutes(app: FastifyInstance) {
   app.post('/api/sessions/:id/cancel', async (req) => {
     const { id } = parse(idParam, req.params);
     const body = parse(
-      z.object({ reasonId: z.number().int().positive(), note: optText, charge: z.boolean(), paymentMethod: paymentMethod.optional() }),
+      z.object({ reasonId: z.number().int().positive(), staffId: z.number().int().positive().nullish(), note: optText, charge: z.boolean(), paymentMethod: paymentMethod.optional() }),
       req.body,
     );
     await cancelSession(id, body, req.user!.id);
@@ -176,12 +176,13 @@ export default async function floorRoutes(app: FastifyInstance) {
     }
     return q(
       `SELECT s.id, s.status, s.receipt_no, s.business_date, s.started_at, s.ended_at, s.total_cents, s.payment_method,
-              s.persons, s.billed_minutes, s.customer_name, cc.name AS category_name,
+              s.persons, s.billed_minutes, s.customer_name, cc.name AS category_name, st.name AS cancelled_by_name,
               CASE WHEN m.id IS NULL THEN NULL ELSE m.first_name || ' ' || m.last_name END AS member_name,
               (SELECT string_agg(b.number::text, ' → ' ORDER BY x.started_at) FROM session_segments x JOIN billiard_tables b ON b.id = x.table_id WHERE x.session_id = s.id) AS tables
        FROM sessions s
        JOIN customer_categories cc ON cc.id = s.customer_category_id
        LEFT JOIN members m ON m.id = s.member_id
+       LEFT JOIN staff st ON st.id = s.cancelled_by_staff_id
        WHERE ${where.join(' AND ')}
        ORDER BY s.ended_at DESC LIMIT 200`,
       vals,

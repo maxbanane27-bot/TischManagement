@@ -161,13 +161,15 @@ async function main() {
   const tariffRows: { customer_category_id: number; table_type_id: number; price_per_hour_cents: number }[] = (await db.query(`SELECT * FROM tariffs`)).rows;
   const accessories: { id: number; name: string; price_cents: number; is_cue: boolean }[] = (await db.query(`SELECT id, name, price_cents, is_cue FROM accessories WHERE active ORDER BY sort_order, id`)).rows;
   const reasons: number[] = (await db.query(`SELECT id FROM cancel_reasons WHERE active ORDER BY sort_order`)).rows.map((r) => r.id);
+  // names for the cancellations; invented ones if nobody has been entered yet
+  const loadStaff = async () => (await db.query(`SELECT id FROM staff WHERE active ORDER BY id`)).rows.map((r) => r.id as number);
   const users: number[] = (await db.query(`SELECT id FROM users WHERE active ORDER BY role DESC, id`)).rows.map((r) => r.id); // desk users first
   const settingsRows: { key: string; value: any }[] = (await db.query(`SELECT key, value FROM settings`)).rows;
   const billing = { ...DEFAULT_SETTINGS.billing, ...(settingsRows.find((r) => r.key === 'billing')?.value ?? {}) };
   const bonus = { ...DEFAULT_SETTINGS.bonus, ...(settingsRows.find((r) => r.key === 'bonus')?.value ?? {}) };
   const seasons: Season[] = (
     await db.query(
-      `SELECT s.id, s.name, s.start_month, s.start_day,
+      `SELECT s.id, s.name, to_char(s.starts_on, 'YYYY-MM-DD') AS starts_on,
          coalesce(json_agg(json_build_object('weekday', h.weekday, 'open_time', to_char(h.open_time, 'HH24:MI'),
            'close_time', to_char(h.close_time, 'HH24:MI'), 'closed', h.closed)) FILTER (WHERE h.weekday IS NOT NULL), '[]') AS hours
        FROM opening_seasons s LEFT JOIN opening_hours h ON h.season_id = s.id GROUP BY s.id`,
@@ -221,6 +223,11 @@ async function main() {
   // FOR UPDATE: live checkouts wait for this import instead of taking receipt numbers we are about to use
   let receiptNo: number = (await db.query(`SELECT value FROM counters WHERE name = 'receipt_no' FOR UPDATE`)).rows[0].value;
   const usedMemberNos = new Set<string>((await db.query(`SELECT member_no FROM members WHERE member_no IS NOT NULL`)).rows.map((r) => r.member_no));
+  let staff = await loadStaff();
+  if (!staff.length) {
+    await db.query(`INSERT INTO staff (name, sort_order) VALUES ('Anna', 1), ('Markus', 2), ('Sabine', 3), ('Lukas', 4)`);
+    staff = await loadStaff();
+  }
   let nextMemberNo = 1001;
   const memberNo = () => {
     while (usedMemberNos.has(`M${nextMemberNo}`)) nextMemberNo++;
@@ -426,7 +433,7 @@ async function main() {
       sessionRows.push([
         id, status, b.category, b.memberId, b.customerName, b.persons, resId, startAt, endAt, businessDate(endAt, billing.dayChangeHour), user, user,
         bill.billedMinutes, bill.timeCents, bill.itemsCents, bill.discountCents, bill.bonusMinutes, pointsRedeemed, earned, bill.totalCents,
-        bill.vatPercent, method, method ? endAt : null, receipt, b.cancelled ? pick(reasons) : null,
+        bill.vatPercent, method, method ? endAt : null, receipt, b.cancelled ? pick(reasons) : null, b.cancelled ? staff[(id * 7 + (id >> 3)) % staff.length] : null,
       ]);
       bill.segments.forEach((s) =>
         segRows.push([id, s.tableId, s.startedAt, s.endedAt, s.pricePerHourCents, s.billedMinutes, b.cancelled === 'free' ? 0 : s.costCents]),
@@ -452,16 +459,19 @@ async function main() {
       if (!chance(0.35)) continue;
       const t = pick(tables);
       const s = Math.floor(arrival() / 15) * 15;
-      resRows.push([t.id, `${pick(FIRST)} ${pick(LAST)}`, phone(), null, int(2, 6), at(day, s), at(day, s + billing.reservationDefaultMinutes), chance(0.3) ? 'Geburtstag' : null, chance(0.5) ? 'no_show' : 'cancelled', null, deskUser, at(addDays(day, -int(1, 7)), 18 * 60)]);
+      const who = [`${pick(FIRST)} ${pick(LAST)}`, phone(), null, int(2, 6)];
+      const note = chance(0.3) ? 'Geburtstag' : null;
+      const status = chance(0.5) ? 'no_show' : 'cancelled';
+      resRows.push([t.id, ...who, at(day, s), at(day, s + billing.reservationDefaultMinutes), note, status, null, deskUser, at(addDays(day, -int(1, 7)), 18 * 60), status === 'cancelled' ? staff[(s + k) % staff.length] : null, status === 'cancelled' ? at(day, s - 120) : null]);
     }
 
-    await insert('sessions', ['id', 'status', 'customer_category_id', 'member_id', 'customer_name', 'persons', 'reservation_id', 'started_at', 'ended_at', 'business_date', 'started_by', 'ended_by', 'billed_minutes', 'time_cents', 'items_cents', 'discount_cents', 'bonus_minutes_redeemed', 'bonus_points_redeemed', 'bonus_points_earned', 'total_cents', 'vat_percent', 'payment_method', 'paid_at', 'receipt_no', 'cancel_reason_id'], sessionRows);
+    await insert('sessions', ['id', 'status', 'customer_category_id', 'member_id', 'customer_name', 'persons', 'reservation_id', 'started_at', 'ended_at', 'business_date', 'started_by', 'ended_by', 'billed_minutes', 'time_cents', 'items_cents', 'discount_cents', 'bonus_minutes_redeemed', 'bonus_points_redeemed', 'bonus_points_earned', 'total_cents', 'vat_percent', 'payment_method', 'paid_at', 'receipt_no', 'cancel_reason_id', 'cancelled_by_staff_id'], sessionRows);
     await insert('session_segments', ['session_id', 'table_id', 'started_at', 'ended_at', 'price_per_hour_cents', 'minutes', 'cost_cents'], segRows);
     await insert('session_items', ['session_id', 'accessory_id', 'name', 'is_cue', 'unit_price_cents', 'quantity', 'added_at', 'added_by'], itemRows);
     await insert('payments', ['session_id', 'method', 'amount_cents', 'created_at', 'created_by'], payRows);
     await insert('bonus_transactions', ['member_id', 'session_id', 'points', 'kind', 'note', 'created_at', 'created_by'], bonusRows);
     await insert('reservations', ['id', 'table_id', 'customer_name', 'phone', 'member_id', 'persons', 'starts_at', 'ends_at', 'notes', 'status', 'session_id', 'created_by', 'created_at'], resLinked);
-    await insert('reservations', ['table_id', 'customer_name', 'phone', 'member_id', 'persons', 'starts_at', 'ends_at', 'notes', 'status', 'session_id', 'created_by', 'created_at'], resRows);
+    await insert('reservations', ['table_id', 'customer_name', 'phone', 'member_id', 'persons', 'starts_at', 'ends_at', 'notes', 'status', 'session_id', 'created_by', 'created_at', 'cancelled_by_staff_id', 'cancelled_at'], resRows);
 
     totalSessions += built.length;
     totalGuests += built.reduce((s, b) => s + b.persons, 0);

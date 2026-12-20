@@ -6,7 +6,7 @@ import { broadcast } from '../events.js';
 import { getSettings, saveSetting } from '../settings.js';
 import { loadOpening } from '../opening.js';
 import { HttpError } from '../sessions.js';
-import { idParam, parse } from '../util.js';
+import { calendarDay, idParam, parse } from '../util.js';
 
 const name = z.string().trim().min(1, 'Name fehlt').max(120);
 const sort = z.number().int().min(0).max(9999).default(0);
@@ -45,6 +45,11 @@ const entities: Record<string, { table: string; schema: z.ZodObject<any>; column
     table: 'cancel_reasons',
     schema: z.object({ label: name, sortOrder: sort, active: z.boolean().default(true) }),
     columns: { label: 'label', sortOrder: 'sort_order', active: 'active' },
+  },
+  staff: {
+    table: 'staff',
+    schema: z.object({ name, sortOrder: sort, active: z.boolean().default(true) }),
+    columns: { name: 'name', sortOrder: 'sort_order', active: 'active' },
   },
 };
 
@@ -99,7 +104,7 @@ function fkViolation(err: any): never {
 export default async function adminRoutes(app: FastifyInstance) {
   /** Master data for all logged-in users (drop-downs, prices, rules) */
   app.get('/api/config', { preHandler: requireUser }, async () => {
-    const [settings, rooms, tableTypes, categories, tariffs, accessories, cancelReasons, tables, clubs] = await Promise.all([
+    const [settings, rooms, tableTypes, categories, tariffs, accessories, cancelReasons, tables, clubs, places, staff] = await Promise.all([
       getSettings(),
       q('SELECT * FROM rooms ORDER BY sort_order, id'),
       q('SELECT * FROM table_types ORDER BY sort_order, id'),
@@ -109,8 +114,10 @@ export default async function adminRoutes(app: FastifyInstance) {
       q('SELECT * FROM cancel_reasons ORDER BY sort_order, id'),
       q(`SELECT bt.*, tt.name AS type_name, tt.kind FROM billiard_tables bt JOIN table_types tt ON tt.id = bt.table_type_id ORDER BY bt.number`),
       q('SELECT id, name, active FROM clubs ORDER BY name'),
+      q('SELECT id, kind, number, active FROM places ORDER BY kind, number'),
+      q('SELECT id, name, sort_order, active FROM staff ORDER BY sort_order, name'),
     ]);
-    return { settings, rooms, tableTypes, categories, tariffs, accessories, cancelReasons, tables, clubs };
+    return { settings, rooms, tableTypes, categories, tariffs, accessories, cancelReasons, tables, clubs, places, staff };
   });
 
   app.register(async (admin) => {
@@ -230,14 +237,42 @@ export default async function adminRoutes(app: FastifyInstance) {
       return { ok: true };
     });
 
+    // ---- Dart boards and tables to sit at: only their number is configured ----
+    admin.put('/api/admin/places', async (req) => {
+      const count = z.number().int().min(0).max(50);
+      const b = parse(z.object({ dart: count, gastro: count }), req.body);
+      await tx(async (c) => {
+        for (const [kind, n] of Object.entries(b)) {
+          const booked = await one<{ number: number }>(
+            `SELECT p.number FROM places p JOIN reservations r ON r.place_id = p.id
+             WHERE p.kind = $1 AND p.number > $2 AND r.status = 'booked' AND r.ends_at > now() ORDER BY p.number LIMIT 1`,
+            [kind, n],
+            c,
+          );
+          if (booked) {
+            throw new HttpError(409, `${kind === 'dart' ? 'Dart' : 'Gastro-Tisch'} ${booked.number} hat noch künftige Reservierungen – bitte zuerst verschieben oder stornieren`);
+          }
+          await c.query('INSERT INTO places (kind, number) SELECT $1, generate_series(1, $2::int) ON CONFLICT DO NOTHING', [kind, n]);
+          await c.query('UPDATE places SET active = (number <= $2) WHERE kind = $1', [kind, n]); // keeps past reservations
+        }
+      });
+      broadcast('config', 'reservations');
+      return { ok: true };
+    });
+
     // ---- Tariffs ----
     admin.put('/api/admin/tariffs', async (req) => {
-      const rows = parse(
-        z.array(z.object({ categoryId: z.number().int().positive(), tableTypeId: z.number().int().positive(), priceCents: z.number().int().min(0).max(1000000).nullable() })),
+      const b = parse(
+        z.object({
+          prices: z.array(z.object({ categoryId: z.number().int().positive(), tableTypeId: z.number().int().positive(), priceCents: z.number().int().min(0).max(1000000).nullable() })),
+          /** categories marked as "Überwachter Tarif", all others are not */
+          monitored: z.array(z.number().int().positive()),
+        }),
         req.body,
       );
       await tx(async (c) => {
-        for (const r of rows) {
+        await c.query('UPDATE customer_categories SET monitored = (id = ANY($1::int[]))', [b.monitored]);
+        for (const r of b.prices) {
           if (r.priceCents === null) {
             await c.query('DELETE FROM tariffs WHERE customer_category_id = $1 AND table_type_id = $2', [r.categoryId, r.tableTypeId]);
           } else {
@@ -305,19 +340,23 @@ export default async function adminRoutes(app: FastifyInstance) {
           seasons: z.array(
             z.object({
               name,
-              startMonth: z.number().int().min(1).max(12),
-              startDay: z.number().int().min(1).max(31),
+              startsOn: calendarDay,
               hours: z.array(z.object({ weekday: z.number().int().min(1).max(7), openTime: time, closeTime: time, closed: z.boolean() })).length(7),
             }),
           ).min(1, 'Mindestens eine Saison erforderlich'),
-          exceptions: z.array(z.object({ day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), openTime: time, closeTime: time, closed: z.boolean(), note: z.string().trim().max(200).nullish() })),
+          exceptions: z.array(z.object({ day: calendarDay, openTime: time, closeTime: time, closed: z.boolean(), note: z.string().trim().max(200).nullish() })),
         }),
         req.body,
       );
+      const twice = (days: string[]) => days.find((d, i) => days.indexOf(d) !== i)?.split('-').reverse().join('.');
+      const season = twice(b.seasons.map((s) => s.startsOn));
+      if (season) throw new HttpError(400, `Zwei Saisonen beginnen am ${season}`);
+      const special = twice(b.exceptions.map((e) => e.day));
+      if (special) throw new HttpError(400, `Der Sondertag ${special} ist doppelt eingetragen`);
       await tx(async (c) => {
         await c.query('DELETE FROM opening_seasons');
         for (const s of b.seasons) {
-          const r = await c.query('INSERT INTO opening_seasons (name, start_month, start_day) VALUES ($1,$2,$3) RETURNING id', [s.name, s.startMonth, s.startDay]);
+          const r = await c.query('INSERT INTO opening_seasons (name, starts_on) VALUES ($1,$2) RETURNING id', [s.name, s.startsOn]);
           for (const h of s.hours) {
             await c.query('INSERT INTO opening_hours (season_id, weekday, open_time, close_time, closed) VALUES ($1,$2,$3,$4,$5)', [
               r.rows[0].id, h.weekday, h.closed ? null : h.openTime, h.closed ? null : h.closeTime, h.closed,
@@ -331,6 +370,7 @@ export default async function adminRoutes(app: FastifyInstance) {
           ]);
         }
       }).catch(fkViolation);
+      broadcast('config');
       return { ok: true };
     });
   });

@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Search, Star, UserPlus } from 'lucide-react';
 import { api, qs } from '../lib/api';
 import { useConfig, useDebounced, useIsAdmin } from '../lib/hooks';
-import { euro, fmtDate, fmtDateTime, fmtDuration, statusLabel } from '../lib/format';
+import { euro, fmtDate, fmtDateTime, fmtDuration, isoDate, statusLabel } from '../lib/format';
 import type { Member } from '../lib/types';
 import { Badge, Button, Empty, Field, Loading, Modal, PageHeader, Tabs, Toggle, useErrorToast, useToast } from '../components/ui';
 import { MemberAvatar } from '../components/MemberPicker';
@@ -101,7 +101,7 @@ export function MemberDialog({ id, onClose }: { id: number | null; onClose: () =
   const [tab, setTab] = useState<'daten' | 'bonus' | 'besuche'>('daten');
   const { data: detail } = useQuery({ queryKey: ['member', id], queryFn: () => api.get<MemberDetail>(`/api/members/${id}`), enabled: id !== null });
 
-  const [form, setForm] = useState({ memberNo: '', firstName: '', lastName: '', phone: '', email: '', categoryId: 0, clubId: 0, notes: '', active: true });
+  const [form, setForm] = useState({ memberNo: '', firstName: '', lastName: '', phone: '', email: '', birthday: '', birthdayMailConsent: false, categoryId: 0, clubId: 0, notes: '', active: true });
   const [photo, setPhoto] = useState<string | null>(null);
   const [photoChanged, setPhotoChanged] = useState(false);
 
@@ -113,6 +113,8 @@ export function MemberDialog({ id, onClose }: { id: number | null; onClose: () =
         lastName: detail.last_name,
         phone: detail.phone ?? '',
         email: detail.email ?? '',
+        birthday: detail.birthday ?? '',
+        birthdayMailConsent: !!detail.birthday_mail_consent_at,
         categoryId: detail.customer_category_id,
         clubId: detail.club_id ?? 0,
         notes: detail.notes ?? '',
@@ -127,7 +129,7 @@ export function MemberDialog({ id, onClose }: { id: number | null; onClose: () =
 
   const save = useMutation({
     mutationFn: async () => {
-      const body = { ...form, clubId: form.clubId || null, memberNo: form.memberNo || null };
+      const body = { ...form, clubId: form.clubId || null, memberNo: form.memberNo || null, birthday: form.birthday || null };
       const res = id === null ? await api.post<{ id: number }>('/api/members', body) : await api.put<{ id: number }>(`/api/members/${id}`, body);
       if (photoChanged) await api.put(`/api/members/${res.id}/photo`, { dataUrl: photo });
       return res;
@@ -237,9 +239,31 @@ export function MemberDialog({ id, onClose }: { id: number | null; onClose: () =
             <Field label="Telefon">
               <input className="input" type="tel" value={form.phone} onChange={set('phone')} />
             </Field>
-            <Field label="E-Mail" className="sm:col-span-2">
+            <Field label="Geburtsdatum">
+              <input className="input" type="date" min="1900-01-01" max={isoDate()} value={form.birthday} onChange={set('birthday')} />
+            </Field>
+            <Field label="E-Mail">
               <input className="input" type="email" value={form.email} onChange={set('email')} />
             </Field>
+            <label className="flex min-h-[44px] cursor-pointer select-none items-start gap-3 rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 sm:col-span-2">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-6 w-6 shrink-0 cursor-pointer accent-gold-500"
+                checked={form.birthdayMailConsent}
+                onChange={(e) => setForm({ ...form, birthdayMailConsent: e.target.checked })}
+              />
+              <span>
+                <span className="block text-[15px] text-slate-200">Mitglied stimmt zu, zum Geburtstag einen Gutschein per E-Mail zu erhalten</span>
+                {form.birthdayMailConsent && (!form.birthday || !form.email.trim()) ? (
+                  <span className="block text-sm text-amber-300">
+                    Dafür fehlt noch: {[!form.birthday && 'Geburtsdatum', !form.email.trim() && 'E-Mail'].filter(Boolean).join(' und ')}
+                  </span>
+                ) : (
+                  form.birthdayMailConsent &&
+                  detail?.birthday_mail_consent_at && <span className="block text-sm text-slate-400">Zugestimmt am {fmtDate(detail.birthday_mail_consent_at)}</span>
+                )}
+              </span>
+            </label>
             <Field label="Notiz" className="sm:col-span-2">
               <textarea className="input" rows={2} value={form.notes} onChange={set('notes')} />
             </Field>

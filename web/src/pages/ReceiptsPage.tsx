@@ -4,7 +4,7 @@ import { Printer, Search } from 'lucide-react';
 import { api, qs } from '../lib/api';
 import { useDebounced } from '../lib/hooks';
 import { addDays, euro, fmtDate, fmtTime, isoDate, paymentLabel, statusLabel } from '../lib/format';
-import { Badge, Button, Field, Loading, PageHeader, SortState, SortTh, useErrorToast } from '../components/ui';
+import { Badge, Button, Field, Loading, PageHeader, sortRows, SortState, SortTh, useErrorToast } from '../components/ui';
 import { reprintReceipt } from '../components/Receipt';
 
 interface ReceiptRow {
@@ -21,6 +21,7 @@ interface ReceiptRow {
   customer_name: string | null;
   category_name: string;
   member_name: string | null;
+  cancelled_by_name: string | null;
   tables: string;
 }
 
@@ -64,19 +65,8 @@ export function ReceiptsPage() {
     queryFn: () => api.get<ReceiptRow[]>(`/api/receipts${qs({ from, to, search: s, tableNumber: t || undefined })}`),
   });
   const [sort, setSort] = useState<SortState<SortKey> | null>(null);
-  const rows = useMemo(() => {
-    if (!data || !sort) return data; // default: newest first, as delivered by the server
-    const cmp = SORTERS[sort.key];
-    const empty = isEmpty[sort.key];
-    const sign = sort.dir === 'asc' ? 1 : -1;
-    return [...data].sort((a, b) => {
-      if (empty) {
-        const ea = empty(a), eb = empty(b);
-        if (ea !== eb) return ea ? 1 : -1;
-      }
-      return sign * cmp(a, b);
-    });
-  }, [data, sort]);
+  // default: newest first, as delivered by the server
+  const rows = useMemo(() => data && sortRows(data, sort, SORTERS, isEmpty), [data, sort]);
   const th = (label: string, key: SortKey, align?: 'right') => <SortTh label={label} sortKey={key} sort={sort} onSort={setSort} align={align} />;
 
   return (
@@ -139,7 +129,10 @@ export function ReceiptsPage() {
                   </td>
                   <td>{r.billed_minutes} Min.</td>
                   <td className="num text-right font-semibold">{euro(r.total_cents)}</td>
-                  <td>{r.status === 'cancelled' ? <Badge color="red">{statusLabel[r.status]}</Badge> : paymentLabel[r.payment_method ?? '']}</td>
+                  <td>
+                    {r.status === 'cancelled' ? <Badge color="red">{statusLabel[r.status]}</Badge> : paymentLabel[r.payment_method ?? '']}
+                    {r.cancelled_by_name && <div className="mt-0.5 text-xs text-slate-400">von {r.cancelled_by_name}</div>}
+                  </td>
                   <td className="text-right">
                     {r.receipt_no && (
                       <Button size="sm" icon={<Printer className="h-4 w-4" />} onClick={() => reprintReceipt(r.id).catch(onError)}>

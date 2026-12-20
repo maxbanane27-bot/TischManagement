@@ -31,6 +31,11 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin}
       THEKE_PASSWORD: ${THEKE_PASSWORD:-theke}
       DISPLAY_PASSWORD: ${DISPLAY_PASSWORD:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-}
       TZ: ${TZ:-Europe/Vienna}
     ports:
       - "${APP_PORT:-8080}:8080"

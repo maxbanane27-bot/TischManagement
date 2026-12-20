@@ -22,12 +22,31 @@ export interface TableType {
   active: boolean;
 }
 
+/** What can be reserved: billiard tables, plus places without tariff and payment */
+export type ReservationKind = 'pool' | 'snooker' | 'dart' | 'gastro';
+
+export interface Place {
+  id: number;
+  kind: 'dart' | 'gastro';
+  number: number;
+  active: boolean;
+}
+
+/** Desk team member (a name to choose from, not a login) */
+export interface Staff {
+  id: number;
+  name: string;
+  sort_order: number;
+  active: boolean;
+}
+
 export interface Category {
   id: number;
   name: string;
   description: string | null;
   earns_bonus: boolean;
   is_default: boolean;
+  monitored: boolean;
   color: string;
   sort_order: number;
   active: boolean;
@@ -95,6 +114,8 @@ export interface Config {
   cancelReasons: CancelReason[];
   tables: TableConfig[];
   clubs: { id: number; name: string; active: boolean }[];
+  places: Place[];
+  staff: Staff[];
 }
 
 export interface FloorTable extends TableConfig {
@@ -179,6 +200,7 @@ export interface SessionRow {
   receipt_no: number | null;
   cancel_reason: string | null;
   cancel_note: string | null;
+  cancelled_by_name: string | null;
   total_cents: number | null;
   bonus_points_earned: number | null;
   bonus_points_redeemed: number | null;
@@ -210,6 +232,8 @@ export interface Member {
   last_name: string;
   phone: string | null;
   email: string | null;
+  birthday: string | null;
+  birthday_mail_consent_at: string | null;
   customer_category_id: number;
   category_name: string;
   category_color: string;
@@ -239,9 +263,12 @@ export interface RecentBooking {
 
 export interface Reservation {
   id: number;
-  table_id: number;
+  table_id: number | null;
+  place_id: number | null;
+  kind: ReservationKind;
+  /** Number of the table or place */
   table_number: number;
-  room_id: number;
+  room_id: number | null;
   type_name: string;
   customer_name: string;
   phone: string | null;
@@ -254,6 +281,8 @@ export interface Reservation {
   status: 'booked' | 'checked_in' | 'cancelled' | 'no_show';
   session_id: number | null;
   created_by_name: string | null;
+  cancelled_by_name: string | null;
+  cancelled_at: string | null;
 }
 
 /** /api/display - everything the customer screen may know */

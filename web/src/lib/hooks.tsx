@@ -59,18 +59,35 @@ export function useLiveUpdates(enabled: boolean) {
   const [connected, setConnected] = useState(true);
   useEffect(() => {
     if (!enabled) return;
-    const es = new EventSource('/api/events');
-    es.onopen = () => {
-      setConnected(true);
-      qc.invalidateQueries(); // catch up on anything missed while disconnected
+    let es: EventSource | null = null;
+    const open = () => {
+      if (es) return;
+      es = new EventSource('/api/events');
+      es.onopen = () => {
+        setConnected(true);
+        qc.invalidateQueries(); // catch up on anything missed while disconnected
+      };
+      es.onerror = () => setConnected(false);
+      es.addEventListener('change', (e) => {
+        const { topics } = JSON.parse((e as MessageEvent).data) as { topics: string[] };
+        const keys = new Set(topics.flatMap((t) => topicQueries[t] ?? []));
+        keys.forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+      });
     };
-    es.onerror = () => setConnected(false);
-    es.addEventListener('change', (e) => {
-      const { topics } = JSON.parse((e as MessageEvent).data) as { topics: string[] };
-      const keys = new Set(topics.flatMap((t) => topicQueries[t] ?? []));
-      keys.forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
-    });
-    return () => es.close();
+    const close = () => {
+      es?.close();
+      es = null;
+    };
+    open();
+    // Browsers keep a left page alive in the back/forward cache, including this connection. They allow only
+    // 6 connections per server, so after a few reloads nothing would load any more.
+    window.addEventListener('pagehide', close);
+    window.addEventListener('pageshow', open);
+    return () => {
+      window.removeEventListener('pagehide', close);
+      window.removeEventListener('pageshow', open);
+      close();
+    };
   }, [enabled, qc]);
   return connected;
 }

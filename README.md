@@ -11,12 +11,12 @@ It runs entirely on a local computer (Docker), is used in the browser, and the w
 | Table actions | Start (guest or member with photo, customer category, persons, 0–4 free/premium cues), add accessories, interim bill (*Zwischenstand*), switch table (costs carry over, each table billed at its own rate), cancel with reason (*Storno*, free within a configurable time), last 3 bookings with receipt reprint. |
 | **Abrechnung** | Full-screen payment summary for cashier and customer, bonus redemption, cash / card (card terminal confirmation step – ready for later terminal integration), customer display on its own screen. |
 | **Kundenbildschirm** | Customer-facing screen (login `FrontBildschirm`): shows table, costs and bonus points while a desk has the payment open, then a thank-you, otherwise the current tariffs as a colourful promo page. |
-| **Reservierungen** | Day timeline per table; upcoming reservations appear on the main screen and can be checked in. |
-| **Mitglieder / Clubs** | Members with photo (webcam or upload), customer category, club, bonus point history; clubs with members and their points. |
+| **Reservierungen** | Day timeline for pool, snooker, dart and *Gastro-Tische* (tables to sit at), chosen with picture buttons; upcoming table reservations appear on the main screen and can be checked in. Dart and Gastro places are for reservations only: no floor plan, tariff or payment. |
+| **Mitglieder / Clubs** | Members with photo (webcam or upload), birthday, customer category, club, bonus point history; clubs with members and their points. |
 | **Belege** | Search finished bookings and reprint receipts (80 mm thermal printer layout). |
 | **Tagesabschluss** | Printable (A4) daily income statement with every booking in detail; after-midnight bookings count to the previous business day. |
 | **Statistik** (admin) | KPIs vs. previous period, revenue/hours/bookings over time, year-by-year comparison, utilisation % per table (based on opening hours), weekday × hour heatmap, categories, clubs, top members, accessories, cancellation reasons. |
-| **Verwaltung** (admin) | Rooms & tables, floor layout editor (drag, rotate, resize, move between rooms), tariffs (customer category × table type), customer categories, accessories, cancellation reasons, bonus programme, seasonal opening hours and special days, users, business & billing rules. |
+| **Verwaltung** (admin) | Rooms & tables, floor layout editor (drag, rotate, resize, move between rooms), tariffs (customer category × table type; "Überwachter Tarif" = cancellations get their own summary in the daily report), customer categories, accessories, number of dart and Gastro places, cancellation reasons, desk team (names to choose from when cancelling), bonus programme, opening hours per year (seasons and special days; a year without its own seasons uses the latest earlier ones), users, business & billing rules. |
 
 Roles: **Administrator** (everything) and **Theke** (desk: start/stop tables, payments, reservations, members, receipts, daily statement), **Kundenbildschirm** (customer screen only, no access to anything else).
 
@@ -109,6 +109,9 @@ npm test                  # pricing & opening-hours unit tests
 
 ## Open points
 
+- **Birthday voucher mails:** prepared, not active. `POST /api/admin/birthday-mails/send` (admin) mails every active member whose birthday is
+  today and who agreed to it (checkbox in the member form, stored with the date), at most once a year; `GET /api/admin/birthday-mails` lists them. Still needed: mail server (`SMTP_*`, `MAIL_FROM` in `.env`),
+  wording, layout and voucher (placeholder text in `server/src/birthday.ts`), and a daily trigger.
 - **Card terminal:** the payment screen has a confirmation step for card payments; the `payments` table is ready for a terminal integration.
 - **Austrian cash register regulation (RKSV):** receipts from this system are not signed by a signature-creation unit.
   If payments are collected with it, either keep issuing the legally required receipt from the existing certified cash register,

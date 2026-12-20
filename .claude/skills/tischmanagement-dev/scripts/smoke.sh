@@ -62,8 +62,74 @@ REASON=$(curl -sf -b "$DIR/admin" "$B/api/config" | jget "d['cancelReasons'][0][
 res=$(curl -sf -b "$DIR/desk" "${J[@]}" -d "{\"reasonId\":$REASON,\"charge\":false}" "$B/api/sessions/$SID2/cancel" | jget "(d['session']['status'], d['session']['total_cents'], d['session']['receipt_no'])")
 [ "$res" = "('cancelled', 0, None)" ] || fail "free cancel gave $res"; ok "free cancellation (no receipt number used)"
 
+# desk team: once there are names, a cancellation needs one; reservations of tables and places (dart, gastro)
+status() { curl -s -o /dev/null -w '%{http_code}' -b "$DIR/$1" "${J[@]}" "${@:3}" "$B/api/$2"; }
+STAFF=$(curl -sf -b "$DIR/admin" "${J[@]}" -d '{"name":"Smoke Anna"}' "$B/api/admin/staff" | jget "d['id']")
+SID3=$(curl -sf -b "$DIR/desk" "${J[@]}" -d "{\"tableId\":$POOL,\"categoryId\":$CAT,\"persons\":1}" "$B/api/sessions" | jget "d['session']['id']")
+[ "$(status desk "sessions/$SID3/cancel" -d "{\"reasonId\":$REASON,\"charge\":false}")" = 400 ] || fail "cancel without a name should be 400"
+res=$(curl -sf -b "$DIR/desk" "${J[@]}" -d "{\"reasonId\":$REASON,\"staffId\":$STAFF,\"charge\":false}" "$B/api/sessions/$SID3/cancel" | jget "d['session']['cancelled_by_name']")
+[ "$res" = "Smoke Anna" ] || fail "cancelled booking has no name: $res"; ok "cancelled booking keeps the name"
+
+read -r DART GASTRO < <(curl -sf -b "$DIR/desk" "$B/api/config" | jget "'%d %d' % tuple(next(p['id'] for p in d['places'] if p['kind']==k and p['active']) for k in ('dart','gastro'))")
+DAY=2031-$(printf '%02d-%02d' $((RANDOM % 12 + 1)) $((RANDOM % 28 + 1)))
+slot="\"customerName\":\"Smoke Dart\",\"persons\":4,\"startsAt\":\"${DAY}T18:00:00Z\",\"endsAt\":\"${DAY}T20:00:00Z\""
+RID=$(curl -sf -b "$DIR/desk" "${J[@]}" -d "{\"placeId\":$DART,$slot}" "$B/api/reservations" | jget "d['id']") || fail "reserve dart"
+[ "$(status desk reservations -d "{\"placeId\":$DART,$slot}")" = 409 ] || fail "double dart reservation should be 409"
+[ "$(status desk reservations -d "{\"placeId\":$DART,\"tableId\":$POOL,$slot}")" = 400 ] || fail "table and place together should be 400"
+[ "$(status desk reservations -d "{\"placeId\":$GASTRO,$slot}")" = 200 ] || fail "gastro reservation"
+[ "$(status desk reservations -d "{\"tableId\":$POOL,$slot}")" = 200 ] || fail "table reservation"
+[ "$(status admin admin/places -X PUT -d '{"dart":0,"gastro":4}')" = 409 ] || fail "reserved dart board must not be removed"
+res=$(curl -sf -b "$DIR/desk" "$B/api/reservations?from=${DAY}T00:00:00Z&to=${DAY}T23:00:00Z" | jget "sorted(r['kind'] for r in d)")
+[ "$res" = "['dart', 'gastro', 'pool']" ] || fail "calendar shows $res"; ok "reservations for dart, gastro and pool"
+[ "$(status desk "reservations/$RID/status" -d '{"status":"cancelled"}')" = 400 ] || fail "cancelled reservation without a name should be 400"
+[ "$(status desk "reservations/$RID/status" -d "{\"status\":\"cancelled\",\"staffId\":$STAFF}")" = 200 ] || fail "cancel reservation"
+res=$(curl -sf -b "$DIR/desk" "$B/api/reservations?from=${DAY}T00:00:00Z&to=${DAY}T23:00:00Z&includeCancelled=true" | jget "[(r['status'], r['cancelled_by_name'], r['cancelled_at'] is not None) for r in d if r['id']==$RID]")
+[ "$res" = "[('cancelled', 'Smoke Anna', True)]" ] || fail "cancelled reservation: $res"; ok "cancelled reservation keeps the name"
+RID2=$(curl -sf -b "$DIR/desk" "${J[@]}" -d "{\"placeId\":$DART,$slot}" "$B/api/reservations" | jget "d['id']") || fail "cancelled slot must be free again"
+[ "$(status desk "reservations/$RID/status" -d '{"status":"booked"}')" = 409 ] || fail "reactivating into a taken slot should be 409"; ok "cancelled slot can be booked again"
+PSQL "delete from reservations where starts_at::date between '${DAY}'::date and '${DAY}'::date + 1; update staff set active=false where id=$STAFF"
+
+# birthday and the prepared mail route
+BD="{\"firstName\":\"Smoke\",\"lastName\":\"Geburtstag\",\"categoryId\":$CAT,\"email\":\"smoke@example.com\",\"birthday\":"
+[ "$(status desk members -d "${BD}\"2001-02-30\"}")" = 400 ] || fail "impossible birthday should be 400"
+BID=$(curl -sf -b "$DIR/desk" "${J[@]}" -d "${BD}\"1990-$(TZ=Europe/Vienna date +%m-%d)\"}" "$B/api/members" | jget "d['id']") || fail "member with birthday"
+[ "$(curl -sf -b "$DIR/admin" "$B/api/admin/birthday-mails" | jget "$BID in [m['id'] for m in d['members']]")" = True ] || fail "birthday today not found"
+[ "$(status desk admin/birthday-mails/send -X POST -d '{}')" = 403 ] || fail "desk must not send mails"
+[ "$(curl -sf -b "$DIR/admin" "$B/api/admin/birthday-mails" | jget "d['mailConfigured']")" = True ] || [ "$(status admin admin/birthday-mails/send -X POST -d '{}')" = 503 ] || fail "sending without a mail server should be 503"
+consent() { curl -sf -b "$DIR/admin" "$B/api/admin/birthday-mails" | jget "next(m['consent'] for m in d['members'] if m['id']==$BID)"; }
+put() { [ "$(status desk "members/$BID" -X PUT -d "${BD}\"1990-$(TZ=Europe/Vienna date +%m-%d)\"$1}")" = 200 ] || fail "member update"; }
+[ "$(consent)" = False ] || fail "no consent by default"
+put ',"birthdayMailConsent":true'; [ "$(consent)" = True ] || fail "consent not saved"
+put ''; [ "$(consent)" = True ] || fail "consent lost by an update without it"
+put ',"birthdayMailConsent":false'; [ "$(consent)" = False ] || fail "consent not withdrawn"
+PSQL "update members set active=false where id=$BID"; ok "birthday, mail consent and mail route"
+
+# opening hours: seasons per year (the original plan is put back)
+curl -sf -b "$DIR/admin" "$B/api/admin/opening" | python3 -c "
+import json,sys
+d=json.load(sys.stdin); d={'seasons':[{'name':s['name'],'startsOn':s['starts_on'],'hours':[{'weekday':h['weekday'],'openTime':h['open_time'],'closeTime':h['close_time'],'closed':h['closed']} for h in s['hours']]} for s in d['seasons']],
+ 'exceptions':[{'day':e['day'],'openTime':e['open_time'],'closeTime':e['close_time'],'closed':e['closed'],'note':e['note']} for e in d['exceptions']]}
+def out(name,day): json.dump({**d,'seasons':d['seasons']+([{**d['seasons'][0],'name':'Smoke','startsOn':day}] if day else [])},open('$DIR/'+name,'w'))
+out('op-old',None); out('op-new','2099-03-30'); out('op-bad','2099-02-30'); out('op-twice',d['seasons'][0]['startsOn'])" || fail "opening hours"
+[ "$(status desk admin/opening -X PUT -d @"$DIR/op-old")" = 403 ] || fail "desk must not change opening hours"
+for f in op-bad op-twice; do [ "$(status admin admin/opening -X PUT -d @"$DIR/$f")" = 400 ] || fail "$f should be 400"; done
+[ "$(status admin admin/opening -X PUT -d @"$DIR/op-new")" = 200 ] || fail "save a season for another year"
+res=$(curl -sf -b "$DIR/admin" "$B/api/admin/opening" | jget "d['seasons'][-1]['starts_on']")
+[ "$(status admin admin/opening -X PUT -d @"$DIR/op-old")" = 200 ] || fail "put opening hours back"
+[ "$res" = 2099-03-30 ] || fail "season per year: $res"; ok "opening hours per year"
+
 TODAY=$(TZ=Europe/Vienna date +%F)
 curl -sf -b "$DIR/desk" "$B/api/reports/daily?date=$TODAY" | jget "d['totals']" >/dev/null || fail "daily report"; ok "daily report"
+# monitored tariff: its cancellations are summed up in the daily report
+BDAY=$(TZ=Europe/Vienna date -d "-$(curl -sf -b "$DIR/desk" "$B/api/config" | jget "d['settings']['billing']['dayChangeHour']") hours" +%F)
+monitored() { curl -sf -b "$DIR/desk" "$B/api/reports/daily?date=$BDAY" | jget "[(r['count'], r['free']) for r in d['monitoredCancellations'] if r['key']=='$CATNAME']"; }
+CATNAME=$(curl -sf -b "$DIR/desk" "$B/api/config" | jget "next(c['name'] for c in d['categories'] if c['id']==$CAT)")
+flag() { [ "$(status admin admin/tariffs -X PUT -d "{\"prices\":[],\"monitored\":$1}")" = 200 ] || fail "save monitored tariffs"; }
+want=$(curl -sf -b "$DIR/desk" "$B/api/reports/daily?date=$BDAY" | jget "[(len(x), len([s for s in x if s['total_cents']==0])) for x in [[s for s in d['sessions'] if s['status']=='cancelled' and s['category_name']=='$CATNAME']]]")
+WAS=$(curl -sf -b "$DIR/desk" "$B/api/config" | jget "[c['id'] for c in d['categories'] if c['monitored']]")
+[ "$(status desk admin/tariffs -X PUT -d '{"prices":[],"monitored":[]}')" = 403 ] || fail "desk must not change monitored tariffs"
+flag "[]"; off=$(monitored); flag "[$CAT]"; on=$(monitored); flag "$WAS"
+[ "$off" = "[]" ] && [ "$on" = "$want" ] && [ "$want" != "[(0, 0)]" ] || fail "monitored tariff: off $off, on $on, expected $want"; ok "cancellations of a monitored tariff"
 curl -sf -b "$DIR/desk" "$B/api/receipts?search=Smoke" | jget "len(d)" >/dev/null || fail "receipt search"; ok "receipt search"
 curl -sf -b "$DIR/admin" "$B/api/stats?from=$TODAY&to=$TODAY" >/dev/null || fail "stats"; ok "statistics"
 [ "$(curl -s -o /dev/null -w '%{http_code}' -b "$DIR/desk" "$B/api/stats?from=$TODAY&to=$TODAY")" = 403 ] || fail "desk must not see stats"

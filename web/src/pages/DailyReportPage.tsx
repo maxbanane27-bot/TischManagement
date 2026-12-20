@@ -1,11 +1,12 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import clsx from 'clsx';
 import { AlertTriangle, ChevronLeft, ChevronRight, Printer } from 'lucide-react';
 import { api } from '../lib/api';
 import { useConfig } from '../lib/hooks';
 import { addDays, businessToday, euro, fmtDateTime, fmtDuration, fmtTime, fmtWeekdayDate, paymentLabel } from '../lib/format';
 import { printElement, reportCss } from '../lib/print';
-import { Badge, Button, Loading, PageHeader } from '../components/ui';
+import { Badge, Button, Loading, Modal, PageHeader, sortRows, SortState, SortTh } from '../components/ui';
 import type { Settings } from '../lib/types';
 
 interface KeyRow {
@@ -35,6 +36,7 @@ interface DailyReport {
   byCategory: KeyRow[];
   byTableType: KeyRow[];
   byItem: KeyRow[];
+  monitoredCancellations: { key: string; count: number; free: number; minutes: number; cents: number }[];
   sessions: {
     id: number;
     status: string;
@@ -52,6 +54,7 @@ interface DailyReport {
     category_name: string;
     cancel_reason: string | null;
     cancel_note: string | null;
+    cancelled_by_name: string | null;
     member_name: string | null;
     member_no: string | null;
     started_by_name: string | null;
@@ -63,11 +66,40 @@ interface DailyReport {
   }[];
 }
 
+type Booking = DailyReport['sessions'][number];
+type SortKey = 'receipt' | 'time' | 'table' | 'customer' | 'persons' | 'minutes' | 'play' | 'items' | 'bonus' | 'total' | 'payment';
+
+const customerOf = (s: Booking) => s.member_name ?? s.customer_name ?? '';
+const tablesOf = (s: Booking) => s.segments.map((sg) => sg.table).join(' → ');
+const paymentOf = (s: Booking) => (s.status === 'cancelled' ? `Storno: ${s.cancel_reason}` : paymentLabel[s.payment_method ?? ''] ?? '');
+const SORTERS: Record<SortKey, (a: Booking, b: Booking) => number> = {
+  receipt: (a, b) => (a.receipt_no ?? 0) - (b.receipt_no ?? 0),
+  time: (a, b) => a.started_at.localeCompare(b.started_at) || a.ended_at.localeCompare(b.ended_at),
+  table: (a, b) => tablesOf(a).localeCompare(tablesOf(b), 'de', { numeric: true }),
+  customer: (a, b) => customerOf(a).localeCompare(customerOf(b), 'de', { sensitivity: 'base' }) || a.category_name.localeCompare(b.category_name, 'de'),
+  persons: (a, b) => a.persons - b.persons,
+  minutes: (a, b) => a.billed_minutes - b.billed_minutes,
+  play: (a, b) => a.time_cents - b.time_cents,
+  items: (a, b) => a.items_cents - b.items_cents,
+  bonus: (a, b) => a.discount_cents - b.discount_cents,
+  total: (a, b) => a.total_cents - b.total_cents,
+  payment: (a, b) => paymentOf(a).localeCompare(paymentOf(b), 'de'),
+};
+const isEmpty: Partial<Record<SortKey, (s: Booking) => boolean>> = {
+  receipt: (s) => s.receipt_no == null,
+  customer: (s) => !customerOf(s),
+  bonus: (s) => !s.discount_cents,
+};
+
 export function DailyReportPage() {
   const { data: config } = useConfig();
   const [date, setDate] = useState<string | null>(null);
   const day = date ?? (config ? businessToday(config.settings.billing.dayChangeHour) : null);
   const { data } = useQuery({ queryKey: ['daily', day], queryFn: () => api.get<DailyReport>(`/api/reports/daily?date=${day}`), enabled: !!day });
+  const [sort, setSort] = useState<SortState<SortKey> | null>(null);
+  const bookings = useMemo(() => sortRows(data?.sessions ?? [], sort, SORTERS, isEmpty), [data, sort]); // default: by end of the booking
+  const th = (label: string, key: SortKey, align?: 'right') => <SortTh label={label} sortKey={key} sort={sort} onSort={setSort} align={align} />;
+  const [cancellations, setCancellations] = useState<{ tariff?: string } | null>(null); // pop-up: all of the day, or of one tariff
 
   return (
     <>
@@ -106,7 +138,12 @@ export function DailyReportPage() {
               <Kpi key={m.key} label={`davon ${paymentLabel[m.key] ?? m.key}`} value={euro(m.cents)} sub={`${m.count} Buchungen`} />
             ))}
             <Kpi label="Buchungen" value={String(data.totals.sessions)} sub={`${data.totals.persons} Personen · ${fmtDuration(data.totals.minutes)}`} />
-            <Kpi label="Stornos" value={String(data.totals.cancellations)} />
+            <Kpi
+              label="Stornos"
+              value={String(data.totals.cancellations)}
+              sub={data.totals.cancellations > 0 ? 'Wer hat storniert?' : undefined}
+              onClick={data.totals.cancellations > 0 ? () => setCancellations({}) : undefined}
+            />
             <Kpi label="Bonus" value={`−${euro(data.totals.bonus_discount)}`} sub={`+${data.totals.points_earned} / −${data.totals.points_redeemed} Punkte`} />
           </div>
           <div className="mb-4 grid gap-4 lg:grid-cols-3">
@@ -114,22 +151,29 @@ export function DailyReportPage() {
             <Breakdown title="Nach Kundenkategorie" rows={data.byCategory} showMinutes />
             <Breakdown title="Zubehör" rows={data.byItem} countLabel="Stk." />
           </div>
+          {data.monitoredCancellations.length > 0 && (
+            <div className="card mb-4 overflow-x-auto p-4">
+              <h3 className="mb-2 font-bold">Stornierungen nach Tarif (überwachte Tarife)</h3>
+              {data.monitoredCancellations.some((r) => r.count > 0) && <p className="mb-2 text-sm text-slate-400">Tarif antippen, um zu sehen, wer storniert hat.</p>}
+              <MonitoredCancellations rows={data.monitoredCancellations} className="table-std" right="text-right" onOpen={(tariff) => setCancellations({ tariff })} />
+            </div>
+          )}
           {/* own scroll area: once scrolled into view it fills the screen, and the column headers stay visible */}
           <div className="card overflow-auto" style={{ maxHeight: 'max(24rem, calc(100dvh - 8rem))' }}>
             <table className="table-std table-sticky">
               <thead>
                 <tr>
-                  <th>Beleg</th>
-                  <th>Zeit</th>
-                  <th>Tische</th>
-                  <th>Kunde</th>
-                  <th>Pers.</th>
-                  <th>Min.</th>
-                  <th className="text-right">Spielzeit</th>
-                  <th className="text-right">Zubehör</th>
-                  <th className="text-right">Bonus</th>
-                  <th className="text-right">Gesamt</th>
-                  <th>Zahlung</th>
+                  {th('Beleg', 'receipt')}
+                  {th('Zeit', 'time')}
+                  {th('Tisch-Nr', 'table')}
+                  {th('Kunde', 'customer')}
+                  {th('Pers.', 'persons')}
+                  {th('Min.', 'minutes')}
+                  {th('Spielzeit', 'play', 'right')}
+                  {th('Zubehör', 'items', 'right')}
+                  {th('Bonus', 'bonus', 'right')}
+                  {th('Gesamt', 'total', 'right')}
+                  {th('Zahlung', 'payment')}
                 </tr>
               </thead>
               <tbody>
@@ -140,13 +184,13 @@ export function DailyReportPage() {
                     </td>
                   </tr>
                 )}
-                {data.sessions.map((s) => (
+                {bookings.map((s) => (
                   <tr key={s.id} className={s.status === 'cancelled' ? 'bg-red-500/10' : undefined}>
                     <td className="num font-semibold">{s.receipt_no ?? '–'}</td>
                     <td className="num whitespace-nowrap">
                       {fmtTime(s.started_at)}–{fmtTime(s.ended_at)}
                     </td>
-                    <td>{s.segments.map((sg) => sg.table).join(' → ')}</td>
+                    <td>{tablesOf(s)}</td>
                     <td>
                       {s.member_name ?? s.customer_name ?? '–'}
                       <div className="text-xs text-slate-400">{s.category_name}</div>
@@ -159,7 +203,10 @@ export function DailyReportPage() {
                     <td className="num text-right font-bold">{euro(s.total_cents)}</td>
                     <td>
                       {s.status === 'cancelled' ? (
-                        <Badge color="red" className="whitespace-nowrap">Storno: {s.cancel_reason}</Badge>
+                        <>
+                          <Badge color="red" className="whitespace-nowrap">Storno: {s.cancel_reason}</Badge>
+                          {s.cancelled_by_name && <div className="mt-0.5 text-xs text-slate-400">von {s.cancelled_by_name}</div>}
+                        </>
                       ) : (
                         paymentLabel[s.payment_method ?? '']
                       )}
@@ -169,20 +216,101 @@ export function DailyReportPage() {
               </tbody>
             </table>
           </div>
+          {cancellations && (
+            <CancellationsModal
+              title={`Stornierungen ${cancellations.tariff ? `${cancellations.tariff}, ` : ''}${fmtWeekdayDate(data.date)}`}
+              rows={data.sessions.filter((s) => s.status === 'cancelled' && (!cancellations.tariff || s.category_name === cancellations.tariff))}
+              onClose={() => setCancellations(null)}
+            />
+          )}
         </>
       )}
     </>
   );
 }
 
-function Kpi({ label, value, sub, strong }: { label: string; value: string; sub?: string; strong?: boolean }) {
+/** Who cancelled? Totals per person, then every cancellation */
+function CancellationsModal({ title, rows, onClose }: { title: string; rows: Booking[]; onClose: () => void }) {
+  const people = new Map<string, { count: number; free: number }>();
+  for (const s of rows) {
+    const name = s.cancelled_by_name ?? 'nicht erfasst';
+    const p = people.get(name) ?? { count: 0, free: 0 };
+    people.set(name, { count: p.count + 1, free: p.free + (s.total_cents === 0 ? 1 : 0) });
+  }
   return (
-    <div className={strong ? 'rounded-xl bg-gold-500/15 p-4 text-white ring-1 ring-gold-500/40' : 'card p-4'}>
+    <Modal open onClose={onClose} title={title} size="xl" footer={<Button onClick={onClose}>Schließen</Button>}>
+      <div className="mb-4 flex flex-wrap gap-3">
+        {[...people].sort(([a, x], [b, y]) => y.count - x.count || a.localeCompare(b, 'de')).map(([name, p]) => (
+          <div key={name} className="rounded-xl bg-white/5 px-4 py-2.5 ring-1 ring-white/10">
+            <div className="font-bold">{name}</div>
+            <div className="text-sm text-slate-400">
+              {p.count} {p.count === 1 ? 'Storno' : 'Stornos'}, davon {p.free} kostenlos
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="overflow-x-auto">
+        <table className="table-std">
+          <thead>
+            <tr>
+              <th>Storniert von</th>
+              <th>Tarif</th>
+              <th>Zeit</th>
+              <th>Tisch-Nr</th>
+              <th>Kunde</th>
+              <th>Grund</th>
+              <th className="text-right">Spielzeit</th>
+              <th className="text-right">Verrechnet</th>
+              <th>Beleg</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((s) => (
+              <tr key={s.id}>
+                <td className="font-semibold">{s.cancelled_by_name ?? 'nicht erfasst'}</td>
+                <td>{s.category_name}</td>
+                <td className="num whitespace-nowrap">
+                  {fmtTime(s.started_at)}–{fmtTime(s.ended_at)}
+                </td>
+                <td>{tablesOf(s)}</td>
+                <td>{customerOf(s) || '–'}</td>
+                <td>
+                  {s.cancel_reason}
+                  {s.cancel_note && <div className="text-xs text-slate-400">{s.cancel_note}</div>}
+                </td>
+                <td className="whitespace-nowrap text-right">{s.billed_minutes} Min.</td>
+                <td className="num text-right">{euro(s.total_cents)}</td>
+                <td className="num">{s.receipt_no ?? '–'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Modal>
+  );
+}
+
+function Kpi({ label, value, sub, strong, onClick }: { label: string; value: string; sub?: string; strong?: boolean; onClick?: () => void }) {
+  const content = (
+    <>
       <div className={strong ? 'text-sm text-white/70' : 'text-sm text-slate-400'}>{label}</div>
       <div className="num text-2xl font-black">{value}</div>
-      {sub && <div className={strong ? 'text-sm text-white/70' : 'text-sm text-slate-400'}>{sub}</div>}
-    </div>
+      {sub && (
+        <div className={clsx('flex items-center gap-1 text-sm', strong ? 'text-white/70' : onClick ? 'font-semibold text-gold-300' : 'text-slate-400')}>
+          {sub}
+          {onClick && <ChevronRight className="h-4 w-4" />}
+        </div>
+      )}
+    </>
   );
+  if (onClick) {
+    return (
+      <button type="button" aria-haspopup="dialog" onClick={onClick} className="card card-link p-4 text-left">
+        {content}
+      </button>
+    );
+  }
+  return <div className={strong ? 'rounded-xl bg-gold-500/15 p-4 text-white ring-1 ring-gold-500/40' : 'card p-4'}>{content}</div>;
 }
 
 function Breakdown({ title, rows, showMinutes, countLabel = 'Buchungen' }: { title: string; rows: KeyRow[]; showMinutes?: boolean; countLabel?: string }) {
@@ -211,8 +339,53 @@ function Breakdown({ title, rows, showMinutes, countLabel = 'Buchungen' }: { tit
   );
 }
 
+/** Same table on screen and in the printout; on screen (onOpen) a tariff with cancellations opens their details */
+function MonitoredCancellations({ rows, className, right, onOpen }: {
+  rows: DailyReport['monitoredCancellations'];
+  className?: string;
+  right: string;
+  onOpen?: (tariff: string) => void;
+}) {
+  return (
+    <table className={className}>
+      <thead>
+        <tr>
+          <th>Tarif</th>
+          <th className={right}>Stornos</th>
+          <th className={right}>davon kostenlos</th>
+          <th className={right}>Spielzeit</th>
+          <th className={right}>Verrechnet</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr key={r.key} className={clsx(onOpen && '[&>td]:align-middle', onOpen && r.count > 0 && 'cursor-pointer') || undefined} onClick={onOpen && r.count > 0 ? () => onOpen(r.key) : undefined}>
+            <td>
+              {onOpen && r.count > 0 ? (
+                // the click bubbles up to the row
+                <button type="button" aria-haspopup="dialog" className="-my-2 flex min-h-[44px] items-center gap-1 font-semibold text-gold-300">
+                  {r.key} <ChevronRight className="h-4 w-4" />
+                </button>
+              ) : (
+                r.key
+              )}
+            </td>
+            <td className={right}>
+              <b>{r.count}</b>
+            </td>
+            <td className={right}>{r.free}</td>
+            <td className={right}>{fmtDuration(r.minutes)}</td>
+            <td className={`num ${right}`}>{euro(r.cents)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 /** A4 print layout */
 function ReportDocument({ r }: { r: DailyReport }) {
+  const cancelled = r.sessions.filter((s) => s.status === 'cancelled');
   return (
     <div>
       <table>
@@ -254,6 +427,52 @@ function ReportDocument({ r }: { r: DailyReport }) {
           Bonus: −{euro(r.totals.bonus_discount)} · Punkte +{r.totals.points_earned} / −{r.totals.points_redeemed}
         </div>
       </div>
+      {r.monitoredCancellations.length > 0 && (
+        <div className="box" style={{ marginTop: 10 }}>
+          <b>Stornierungen nach Tarif</b> (überwachte Tarife)
+          <MonitoredCancellations rows={r.monitoredCancellations} right="r" />
+        </div>
+      )}
+      {cancelled.length > 0 && (
+        <>
+          <h2>Stornierungen im Detail</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>Zeit</th>
+                <th>Tisch</th>
+                <th>Tarif</th>
+                <th>Kunde</th>
+                <th>Grund</th>
+                <th>Storniert von</th>
+                <th className="r">Spielzeit</th>
+                <th className="r">Verrechnet</th>
+                <th>Beleg</th>
+              </tr>
+            </thead>
+            <tbody>
+              {cancelled.map((s) => (
+                <tr key={s.id}>
+                  <td className="num">
+                    {fmtTime(s.started_at)}–{fmtTime(s.ended_at)}
+                  </td>
+                  <td>{s.segments.map((sg) => `${sg.table} ${sg.type}`).join(' → ')}</td>
+                  <td className="b">{s.category_name}</td>
+                  <td>{s.member_name ?? s.customer_name ?? '–'}</td>
+                  <td>
+                    {s.cancel_reason}
+                    {s.cancel_note && ` (${s.cancel_note})`}
+                  </td>
+                  <td className="b">{s.cancelled_by_name ?? 'nicht erfasst'}</td>
+                  <td className="r">{s.billed_minutes} Min.</td>
+                  <td className="r num">{euro(s.total_cents)}</td>
+                  <td>{s.receipt_no ?? '–'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
       <h2>Aufteilung</h2>
       <div className="grid">
         {[
@@ -312,7 +531,7 @@ function ReportDocument({ r }: { r: DailyReport }) {
               <td className="r num">{euro(s.items_cents)}</td>
               <td className="r num">{s.discount_cents ? `−${euro(s.discount_cents)}` : ''}</td>
               <td className="r num b">{euro(s.total_cents)}</td>
-              <td>{s.status === 'cancelled' ? `STORNO: ${s.cancel_reason}${s.cancel_note ? ` (${s.cancel_note})` : ''}` : paymentLabel[s.payment_method ?? '']}</td>
+              <td>{s.status === 'cancelled' ? `STORNO: ${s.cancel_reason}${s.cancel_note ? ` (${s.cancel_note})` : ''}${s.cancelled_by_name ? `, von ${s.cancelled_by_name}` : ''}` : paymentLabel[s.payment_method ?? '']}</td>
               <td>{s.ended_by_name}</td>
             </tr>,
             <tr key={`${s.id}-d`} className="sub">

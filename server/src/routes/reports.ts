@@ -23,7 +23,7 @@ export default async function reportRoutes(app: FastifyInstance) {
     const sessions = await q(
       `SELECT s.id, s.status, s.receipt_no, s.started_at, s.ended_at, s.persons, s.billed_minutes, s.time_cents, s.items_cents,
               s.discount_cents, s.bonus_minutes_redeemed, s.bonus_points_earned, s.bonus_points_redeemed, s.total_cents, s.vat_percent,
-              s.payment_method, s.customer_name, s.cancel_note, cc.name AS category_name, cr.label AS cancel_reason,
+              s.payment_method, s.customer_name, s.cancel_note, cc.name AS category_name, cr.label AS cancel_reason, st.name AS cancelled_by_name,
               CASE WHEN m.id IS NULL THEN NULL ELSE m.first_name || ' ' || m.last_name END AS member_name, m.member_no,
               u1.display_name AS started_by_name, u2.display_name AS ended_by_name,
               (SELECT json_agg(json_build_object('table', b.number, 'type', tt.name, 'started_at', x.started_at, 'ended_at', x.ended_at,
@@ -38,6 +38,7 @@ export default async function reportRoutes(app: FastifyInstance) {
        LEFT JOIN cancel_reasons cr ON cr.id = s.cancel_reason_id
        LEFT JOIN users u1 ON u1.id = s.started_by
        LEFT JOIN users u2 ON u2.id = s.ended_by
+       LEFT JOIN staff st ON st.id = s.cancelled_by_staff_id
        WHERE s.business_date = $1 AND s.status <> 'running'
        ORDER BY s.ended_at`,
       [date],
@@ -51,6 +52,14 @@ export default async function reportRoutes(app: FastifyInstance) {
       `SELECT cc.name AS key, count(*)::int AS count, sum(s.total_cents)::int AS cents, sum(s.billed_minutes)::int AS minutes
        FROM sessions s JOIN customer_categories cc ON cc.id = s.customer_category_id
        WHERE s.business_date = $1 AND s.status = 'finished' GROUP BY 1 ORDER BY 3 DESC`,
+      [date],
+    );
+    // every monitored tariff is listed, also without cancellations, so the printout shows that it was checked
+    const monitoredCancellations = await q(
+      `SELECT cc.name AS key, count(s.id)::int AS count, count(s.id) FILTER (WHERE s.total_cents = 0)::int AS free,
+              coalesce(sum(s.billed_minutes), 0)::int AS minutes, coalesce(sum(s.total_cents), 0)::int AS cents
+       FROM customer_categories cc LEFT JOIN sessions s ON s.customer_category_id = cc.id AND s.business_date = $1 AND s.status = 'cancelled'
+       WHERE cc.monitored GROUP BY cc.id HAVING cc.active OR count(s.id) > 0 ORDER BY cc.sort_order, cc.id`,
       [date],
     );
     const byTableType = await q(
@@ -80,7 +89,7 @@ export default async function reportRoutes(app: FastifyInstance) {
       [date],
     );
     const running = await one<{ n: number }>(`SELECT count(*)::int AS n FROM sessions WHERE status = 'running'`);
-    return { date, business: settings.business, sessions, byMethod, byCategory, byTableType, byItem, totals, running: running?.n ?? 0, createdAt: new Date() };
+    return { date, business: settings.business, sessions, byMethod, byCategory, byTableType, byItem, monitoredCancellations, totals, running: running?.n ?? 0, createdAt: new Date() };
   });
 
   // ------------------------------------------------------------------ Business intelligence (admin)

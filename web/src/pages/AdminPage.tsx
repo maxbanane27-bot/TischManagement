@@ -4,10 +4,12 @@ import { Pencil, Plus, Save, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useConfig } from '../lib/hooks';
 import { centsToInput, euro, parseEuro } from '../lib/format';
-import type { Config, Settings } from '../lib/types';
-import { Badge, Button, Confirm, Field, Loading, Modal, PageHeader, Tabs, Toggle, useErrorToast, useToast } from '../components/ui';
+import type { Config, ReservationKind, Settings } from '../lib/types';
+import { Badge, Button, Confirm, Field, Loading, Modal, PageHeader, Stepper, Tabs, Toggle, useErrorToast, useToast } from '../components/ui';
+import { KindArt } from '../components/ReservationKinds';
+import { OpeningAdmin } from '../components/OpeningAdmin';
 
-type TabKey = 'tische' | 'tarife' | 'kategorien' | 'zubehoer' | 'storno' | 'bonus' | 'oeffnung' | 'benutzer' | 'betrieb';
+type TabKey = 'tische' | 'plaetze' | 'team' | 'tarife' | 'kategorien' | 'zubehoer' | 'storno' | 'bonus' | 'oeffnung' | 'benutzer' | 'betrieb';
 
 export function AdminPage() {
   const [tab, setTab] = useState<TabKey>('tische');
@@ -21,10 +23,12 @@ export function AdminPage() {
           onChange={setTab}
           tabs={[
             { value: 'tische', label: 'Räume & Tische' },
+            { value: 'plaetze', label: 'Dart & Gastro' },
             { value: 'tarife', label: 'Tarife' },
             { value: 'kategorien', label: 'Kundenkategorien' },
             { value: 'zubehoer', label: 'Zubehör' },
             { value: 'storno', label: 'Stornogründe' },
+            { value: 'team', label: 'Theken-Team' },
             { value: 'bonus', label: 'Bonusprogramm' },
             { value: 'oeffnung', label: 'Öffnungszeiten' },
             { value: 'benutzer', label: 'Benutzer' },
@@ -37,6 +41,7 @@ export function AdminPage() {
       ) : (
         <>
           {tab === 'tische' && <TablesAdmin config={config} />}
+          {tab === 'plaetze' && <PlacesAdmin config={config} />}
           {tab === 'tarife' && <TariffsAdmin config={config} />}
           {tab === 'kategorien' && (
             <Crud
@@ -80,6 +85,19 @@ export function AdminPage() {
                 { key: 'sortOrder', col: 'sort_order', label: 'Reihenfolge', type: 'number' },
                 { key: 'active', col: 'active', label: 'Aktiv', type: 'bool' },
               ]}
+            />
+          )}
+          {tab === 'team' && (
+            <Crud
+              title="Theken-Team"
+              path="staff"
+              rows={config.staff}
+              fields={[
+                { key: 'name', col: 'name', label: 'Name', type: 'text' },
+                { key: 'sortOrder', col: 'sort_order', label: 'Reihenfolge', type: 'number' },
+                { key: 'active', col: 'active', label: 'Aktiv', type: 'bool' },
+              ]}
+              hint="Diese Namen stehen beim Stornieren zur Auswahl und werden mit der Stornierung gespeichert. Es sind keine Logins – diese finden Sie unter „Benutzer“. Wer nicht mehr im Team ist: auf inaktiv setzen."
             />
           )}
           {tab === 'bonus' && <BonusAdmin settings={config.settings} />}
@@ -322,6 +340,50 @@ function TablesAdmin({ config }: { config: Config }) {
   );
 }
 
+// ---------------------------------------------------------------- Dart boards & tables to sit at
+
+function PlacesAdmin({ config }: { config: Config }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const onError = useErrorToast();
+  const count = (kind: ReservationKind) => config.places.filter((p) => p.kind === kind && p.active).length;
+  const [n, setN] = useState({ dart: count('dart'), gastro: count('gastro') });
+  const save = useMutation({
+    mutationFn: () => api.put('/api/admin/places', n),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['config'] });
+      toast('Plätze gespeichert');
+    },
+    onError,
+  });
+  return (
+    <section className="card max-w-3xl p-5">
+      <h2 className="mb-1 text-lg font-bold">Dart & Gastro</h2>
+      <p className="mb-4 text-sm text-slate-400">
+        Diese Plätze können nur reserviert werden. Sie erscheinen im Reservierungskalender, aber nicht im Raumplan, bei den Tarifen oder in der Abrechnung.
+      </p>
+      <div className="grid gap-4 sm:grid-cols-2">
+        {([['dart', 'Anzahl Dart-Plätze'], ['gastro', 'Anzahl Gastro-Tische']] as const).map(([kind, label]) => (
+          <div key={kind} className="flex items-center gap-4 rounded-xl bg-white/5 p-3">
+            <div className="w-32 shrink-0 overflow-hidden rounded-lg">
+              <KindArt kind={kind} />
+            </div>
+            <div>
+              <span className="label">{label}</span>
+              <Stepper value={n[kind]} onChange={(v) => setN({ ...n, [kind]: v })} min={0} max={50} label={label} />
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="mt-4 flex justify-end">
+        <Button variant="primary" icon={<Save className="h-5 w-5" />} loading={save.isPending} onClick={() => save.mutate()}>
+          Speichern
+        </Button>
+      </div>
+    </section>
+  );
+}
+
 // ---------------------------------------------------------------- Tariffs matrix
 
 function TariffsAdmin({ config }: { config: Config }) {
@@ -330,6 +392,7 @@ function TariffsAdmin({ config }: { config: Config }) {
   const onError = useErrorToast();
   const key = (c: number, t: number) => `${c}-${t}`;
   const [vals, setVals] = useState<Record<string, string>>({});
+  const [monitored, setMonitored] = useState<number[]>([]);
   useEffect(() => {
     const v: Record<string, string> = {};
     for (const c of config.categories) for (const t of config.tableTypes) {
@@ -337,6 +400,7 @@ function TariffsAdmin({ config }: { config: Config }) {
       v[key(c.id, t.id)] = p ? centsToInput(p.price_per_hour_cents) : '';
     }
     setVals(v);
+    setMonitored(config.categories.filter((c) => c.monitored).map((c) => c.id));
   }, [config]);
   const save = useMutation({
     mutationFn: () => {
@@ -347,7 +411,7 @@ function TariffsAdmin({ config }: { config: Config }) {
         if (raw.trim() !== '' && cents === null) throw new Error(`Ungültiger Preis bei ${c.name} / ${t.name}`);
         rows.push({ categoryId: c.id, tableTypeId: t.id, priceCents: cents });
       }
-      return api.put('/api/admin/tariffs', rows);
+      return api.put('/api/admin/tariffs', { prices: rows, monitored });
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['config'] });
@@ -362,6 +426,8 @@ function TariffsAdmin({ config }: { config: Config }) {
           <h2 className="text-lg font-bold">Tarife (Preis pro Stunde, brutto)</h2>
           <p className="text-sm text-slate-400">
             Abrechnung minutengenau{config.settings.billing.incrementMinutes > 1 ? `, aufgerundet auf ${config.settings.billing.incrementMinutes} Min.` : ''}. Leeres Feld = kein Tarif (Start nicht möglich). Änderungen gelten für neu gestartete Tische.
+            <br />
+            Überwachter Tarif: Stornierungen werden im Tagesabschluss unter „Stornierungen nach Tarif“ eigens zusammengefasst.
           </p>
         </div>
         <Button variant="primary" icon={<Save className="h-5 w-5" />} onClick={() => save.mutate()} loading={save.isPending}>
@@ -376,6 +442,7 @@ function TariffsAdmin({ config }: { config: Config }) {
               {config.tableTypes.map((t) => (
                 <th key={t.id}>{t.name}</th>
               ))}
+              <th>Überwachter Tarif</th>
             </tr>
           </thead>
           <tbody>
@@ -399,6 +466,15 @@ function TariffsAdmin({ config }: { config: Config }) {
                     </div>
                   </td>
                 ))}
+                <td>
+                  <span className="flex h-11 items-center">
+                    <Toggle
+                      checked={monitored.includes(c.id)}
+                      onChange={(v) => setMonitored(v ? [...monitored, c.id] : monitored.filter((id) => id !== c.id))}
+                      label={<span className="sr-only">Überwachter Tarif {c.name}</span>}
+                    />
+                  </span>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -499,169 +575,6 @@ function BusinessAdmin({ settings }: { settings: Settings }) {
         </div>
         <div className="mt-4 flex justify-end">
           <Button variant="primary" icon={<Save className="h-5 w-5" />} loading={saveBill.isPending} onClick={() => saveBill.mutate(bill)}>Speichern</Button>
-        </div>
-      </section>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------- Opening hours
-
-interface SeasonForm {
-  name: string;
-  startMonth: number;
-  startDay: number;
-  hours: { weekday: number; openTime: string | null; closeTime: string | null; closed: boolean }[];
-}
-interface ExceptionForm {
-  day: string;
-  openTime: string | null;
-  closeTime: string | null;
-  closed: boolean;
-  note: string | null;
-}
-const WEEKDAYS = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
-const MONTH_NAMES = ['Jänner', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
-
-function OpeningAdmin() {
-  const toast = useToast();
-  const onError = useErrorToast();
-  const { data } = useQuery({
-    queryKey: ['opening'],
-    queryFn: () =>
-      api.get<{
-        seasons: { name: string; start_month: number; start_day: number; hours: { weekday: number; open_time: string | null; close_time: string | null; closed: boolean }[] }[];
-        exceptions: { day: string; open_time: string | null; close_time: string | null; closed: boolean; note: string | null }[];
-      }>('/api/admin/opening'),
-  });
-  const [seasons, setSeasons] = useState<SeasonForm[]>([]);
-  const [exceptions, setExceptions] = useState<ExceptionForm[]>([]);
-  useEffect(() => {
-    if (!data) return;
-    setSeasons(
-      data.seasons.map((s) => ({
-        name: s.name,
-        startMonth: s.start_month,
-        startDay: s.start_day,
-        hours: Array.from({ length: 7 }, (_, i) => {
-          const h = s.hours.find((x) => x.weekday === i + 1);
-          return { weekday: i + 1, openTime: h?.open_time ?? '17:00', closeTime: h?.close_time ?? '00:00', closed: h?.closed ?? false };
-        }),
-      })),
-    );
-    setExceptions(data.exceptions.map((e) => ({ day: e.day, openTime: e.open_time, closeTime: e.close_time, closed: e.closed, note: e.note })));
-  }, [data]);
-
-  const save = useMutation({
-    mutationFn: () => api.put('/api/admin/opening', { seasons, exceptions }),
-    onSuccess: () => toast('Öffnungszeiten gespeichert'),
-    onError,
-  });
-
-  if (!data) return <Loading />;
-  const updSeason = (i: number, patch: Partial<SeasonForm>) => setSeasons(seasons.map((s, j) => (j === i ? { ...s, ...patch } : s)));
-  const updHour = (i: number, wd: number, patch: Partial<SeasonForm['hours'][0]>) =>
-    updSeason(i, { hours: seasons[i].hours.map((h) => (h.weekday === wd ? { ...h, ...patch } : h)) });
-  const updEx = (i: number, patch: Partial<ExceptionForm>) => setExceptions(exceptions.map((e, j) => (j === i ? { ...e, ...patch } : e)));
-
-  return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white/10 p-3 text-sm text-brand-200">
-        <span>
-          Öffnungszeiten werden für die <b>Auslastung in %</b> verwendet. Saisonen wiederholen sich jährlich und gelten ab ihrem Startdatum bis zur nächsten Saison. Schließzeit vor der Öffnungszeit = nach Mitternacht.
-        </span>
-        <Button variant="primary" icon={<Save className="h-5 w-5" />} loading={save.isPending} onClick={() => save.mutate()}>
-          Alles speichern
-        </Button>
-      </div>
-      <div className="grid gap-5 xl:grid-cols-2">
-        {seasons.map((s, i) => (
-          <section key={i} className="card p-4">
-            <div className="mb-3 flex flex-wrap items-end gap-2">
-              <Field label="Saison" className="min-w-[160px] flex-1">
-                <input className="input" value={s.name} onChange={(e) => updSeason(i, { name: e.target.value })} />
-              </Field>
-              <Field label="ab Tag" className="w-20">
-                <input className="input" type="number" min={1} max={31} value={s.startDay} onChange={(e) => updSeason(i, { startDay: Number(e.target.value) })} />
-              </Field>
-              <Field label="Monat" className="w-36">
-                <select className="input" value={s.startMonth} onChange={(e) => updSeason(i, { startMonth: Number(e.target.value) })}>
-                  {MONTH_NAMES.map((m, k) => (
-                    <option key={m} value={k + 1}>{m}</option>
-                  ))}
-                </select>
-              </Field>
-              <Button variant="ghost" className="text-red-400" onClick={() => setSeasons(seasons.filter((_, j) => j !== i))} aria-label="Saison löschen" disabled={seasons.length <= 1}>
-                <Trash2 className="h-5 w-5" />
-              </Button>
-            </div>
-            <table className="w-full text-sm">
-              <tbody>
-                {s.hours.map((h) => (
-                  <tr key={h.weekday} className="border-t border-white/5">
-                    <td className="py-1.5 pr-2 font-medium">{WEEKDAYS[h.weekday - 1]}</td>
-                    <td className="py-1.5">
-                      <input type="time" className="input py-1.5" disabled={h.closed} value={h.openTime ?? ''} onChange={(e) => updHour(i, h.weekday, { openTime: e.target.value })} aria-label="Öffnet" />
-                    </td>
-                    <td className="px-1 text-slate-500">–</td>
-                    <td className="py-1.5">
-                      <input type="time" className="input py-1.5" disabled={h.closed} value={h.closeTime ?? ''} onChange={(e) => updHour(i, h.weekday, { closeTime: e.target.value })} aria-label="Schließt" />
-                    </td>
-                    <td className="py-1.5 pl-3">
-                      <Toggle checked={h.closed} onChange={(v) => updHour(i, h.weekday, { closed: v })} label="Ruhetag" />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </section>
-        ))}
-      </div>
-      <Button
-        icon={<Plus className="h-5 w-5" />}
-        onClick={() =>
-          setSeasons([...seasons, { name: 'Neue Saison', startMonth: 1, startDay: 1, hours: Array.from({ length: 7 }, (_, i) => ({ weekday: i + 1, openTime: '17:00', closeTime: '00:00', closed: false })) }])
-        }
-      >
-        Saison hinzufügen
-      </Button>
-
-      <section className="card p-4">
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-lg font-bold">Sondertage (Feiertage, Events)</h2>
-          <Button icon={<Plus className="h-5 w-5" />} onClick={() => setExceptions([...exceptions, { day: new Date().toISOString().slice(0, 10), openTime: '17:00', closeTime: '00:00', closed: false, note: '' }])}>
-            Sondertag
-          </Button>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="table-std">
-            <thead>
-              <tr>
-                <th>Datum</th>
-                <th>Öffnet</th>
-                <th>Schließt</th>
-                <th>Geschlossen</th>
-                <th>Notiz</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {exceptions.map((e, i) => (
-                <tr key={i}>
-                  <td><input type="date" className="input py-1.5" value={e.day} onChange={(ev) => updEx(i, { day: ev.target.value })} /></td>
-                  <td><input type="time" className="input py-1.5" disabled={e.closed} value={e.openTime ?? ''} onChange={(ev) => updEx(i, { openTime: ev.target.value })} /></td>
-                  <td><input type="time" className="input py-1.5" disabled={e.closed} value={e.closeTime ?? ''} onChange={(ev) => updEx(i, { closeTime: ev.target.value })} /></td>
-                  <td><Toggle checked={e.closed} onChange={(v) => updEx(i, { closed: v })} label="" /></td>
-                  <td><input className="input py-1.5" value={e.note ?? ''} onChange={(ev) => updEx(i, { note: ev.target.value })} /></td>
-                  <td>
-                    <Button size="sm" variant="ghost" className="text-red-400" onClick={() => setExceptions(exceptions.filter((_, j) => j !== i))} aria-label="Sondertag löschen">
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
         </div>
       </section>
     </div>

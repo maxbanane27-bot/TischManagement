@@ -245,6 +245,26 @@ export function nextSort<K extends string>(current: SortState<K> | null, key: K)
   return current.dir === 'asc' ? { key, dir: 'desc' } : null;
 }
 
+/** Sorted copy (the same rows while sort = null). Rows that are empty in that column always go last. */
+export function sortRows<T, K extends string>(
+  rows: T[],
+  sort: SortState<K> | null,
+  sorters: Record<K, (a: T, b: T) => number>,
+  isEmpty: Partial<Record<K, (r: T) => boolean>> = {},
+): T[] {
+  if (!sort) return rows;
+  const cmp = sorters[sort.key];
+  const empty = isEmpty[sort.key];
+  const sign = sort.dir === 'asc' ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    if (empty) {
+      const ea = empty(a), eb = empty(b);
+      if (ea !== eb) return ea ? 1 : -1;
+    }
+    return sign * cmp(a, b);
+  });
+}
+
 /** Header cell for `.table-std`; the whole cell is the (≥ 44 px) touch target. */
 export function SortTh<K extends string>({
   label,

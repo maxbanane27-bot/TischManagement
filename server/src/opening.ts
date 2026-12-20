@@ -3,8 +3,7 @@ import { q } from './db.js';
 export interface Season {
   id: number;
   name: string;
-  start_month: number;
-  start_day: number;
+  starts_on: string;
   hours: { weekday: number; open_time: string | null; close_time: string | null; closed: boolean }[];
 }
 
@@ -18,12 +17,12 @@ export interface OpeningException {
 
 export async function loadOpening(): Promise<{ seasons: Season[]; exceptions: OpeningException[] }> {
   const seasons = await q<Season>(
-    `SELECT s.id, s.name, s.start_month, s.start_day,
+    `SELECT s.id, s.name, s.starts_on,
        coalesce(json_agg(json_build_object('weekday', h.weekday, 'open_time', to_char(h.open_time, 'HH24:MI'),
          'close_time', to_char(h.close_time, 'HH24:MI'), 'closed', h.closed) ORDER BY h.weekday)
          FILTER (WHERE h.weekday IS NOT NULL), '[]') AS hours
      FROM opening_seasons s LEFT JOIN opening_hours h ON h.season_id = s.id
-     GROUP BY s.id ORDER BY s.start_month, s.start_day`,
+     GROUP BY s.id ORDER BY s.starts_on`,
   );
   const exceptions = await q<OpeningException>(
     `SELECT to_char(day, 'YYYY-MM-DD') AS day, to_char(open_time, 'HH24:MI') AS open_time,
@@ -38,15 +37,21 @@ const toMin = (t: string) => {
   return h * 60 + m;
 };
 
-/** Season that applies to a date (YYYY-MM-DD); seasons repeat yearly. */
+/**
+ * Seasons that apply to a year: its own, otherwise those of the latest earlier year that has some
+ * (years before the first plan use that one). Same rule as in web/src/lib/opening.ts.
+ */
+function planFor(year: number, seasons: Season[]): Season[] {
+  const years = seasons.map((s) => Number(s.starts_on.slice(0, 4)));
+  const earlier = years.filter((y) => y <= year);
+  const planYear = earlier.length ? Math.max(...earlier) : Math.min(...years);
+  return seasons.filter((s) => Number(s.starts_on.slice(0, 4)) === planYear).sort((a, b) => a.starts_on.localeCompare(b.starts_on));
+}
+
+/** Season that applies to a date (YYYY-MM-DD). The last season of a year runs on until the first one of the next year. */
 export function seasonFor(date: string, seasons: Season[]): Season | undefined {
-  if (seasons.length === 0) return undefined;
-  const [, m, d] = date.split('-').map(Number);
-  const key = m * 100 + d;
-  const sorted = [...seasons].sort((a, b) => a.start_month * 100 + a.start_day - (b.start_month * 100 + b.start_day));
-  let found = sorted[sorted.length - 1];
-  for (const s of sorted) if (s.start_month * 100 + s.start_day <= key) found = s;
-  return found;
+  const year = Number(date.slice(0, 4));
+  return planFor(year, seasons).filter((s) => s.starts_on.slice(5) <= date.slice(5)).at(-1) ?? planFor(year - 1, seasons).at(-1);
 }
 
 function isoWeekday(date: string): number {

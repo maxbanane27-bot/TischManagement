@@ -4,11 +4,12 @@ import clsx from 'clsx';
 import { CalendarPlus, CheckCircle2, ChevronLeft, ChevronRight, Phone, Search, Users, X } from 'lucide-react';
 import { api, qs } from '../lib/api';
 import { useConfig, useNow } from '../lib/hooks';
-import { addDays, fmtDate, fmtTime, fmtWeekdayDate, isoDate, TZ } from '../lib/format';
-import type { Member, Reservation } from '../lib/types';
+import { addDays, fmtDate, fmtDateTime, fmtTime, fmtWeekdayDate, isoDate, TZ } from '../lib/format';
+import type { Member, Reservation, ReservationKind } from '../lib/types';
 import { Badge, Button, Field, Loading, Modal, PageHeader, Stepper, useErrorToast, useToast } from '../components/ui';
 import { MemberPicker } from '../components/MemberPicker';
-import { CLOTH } from '../components/TableGraphic';
+import { bookables, isPlace, KindFilter, kindInfo, KindPicker, KINDS, type KindFilterValue } from '../components/ReservationKinds';
+import { activeStaff, StaffChoice } from '../components/StaffChoice';
 
 const START_HOUR = 10;
 const HOURS = 17; // 10:00 - 03:00
@@ -20,9 +21,21 @@ const statusInfo: Record<Reservation['status'], { label: string; color: 'violet'
   no_show: { label: 'Nicht erschienen', color: 'slate' },
 };
 
+/** "Storniert von Anna, 20.12.2026 18:30" */
+function CancelledBy({ r }: { r: Partial<Reservation> }) {
+  if (r.status !== 'cancelled' || !r.cancelled_at) return null;
+  return (
+    <span className="whitespace-nowrap text-xs text-slate-400">
+      {r.cancelled_by_name ? `von ${r.cancelled_by_name}, ` : ''}
+      {fmtDateTime(r.cancelled_at)}
+    </span>
+  );
+}
+
 export function ReservationsPage() {
   const { data: config } = useConfig();
   const [date, setDate] = useState(isoDate());
+  const [filter, setFilter] = useState<KindFilterValue>('all');
   const [dialog, setDialog] = useState<null | DialogInit>(null);
   const now = useNow(60_000);
   const [search, setSearch] = useState('');
@@ -44,29 +57,39 @@ export function ReservationsPage() {
     queryFn: () => api.get<Reservation[]>(`/api/reservations${qs({ from: dayStart.toISOString(), to: dayEnd.toISOString(), includeCancelled: true })}`),
   });
 
-  const tablesByRoom = useMemo(() => {
+  // calendar rows: the tables of each room, then the places that are only reserved (dart, tables to sit at)
+  const groups = useMemo(() => {
     if (!config) return [];
-    return config.rooms
-      .filter((r) => r.active)
-      .map((r) => ({ room: r, tables: config.tables.filter((t) => t.room_id === r.id && t.active).sort((a, b) => a.number - b.number) }));
-  }, [config]);
+    const rows = (kind: ReservationKind) =>
+      bookables(config, kind)
+        .filter((b) => b.active)
+        .map((b) => ({ ...b, kind, target: isPlace(kind) ? { place_id: b.id } : { table_id: b.id } }));
+    const tables = [...rows('pool'), ...rows('snooker')].sort((a, b) => a.number - b.number);
+    return [
+      ...config.rooms.filter((r) => r.active).map((r) => ({ key: `r${r.id}`, title: r.name, rows: tables.filter((t) => t.roomId === r.id) })),
+      ...KINDS.filter((k) => isPlace(k.kind)).map((k) => ({ key: k.kind, title: k.plural, rows: rows(k.kind) })),
+    ]
+      .map((g) => ({ ...g, rows: g.rows.filter((r) => filter === 'all' || r.kind === filter) }))
+      .filter((g) => g.rows.length > 0);
+  }, [config, filter]);
 
   if (!config) return <Loading />;
   const pct = (d: string | Date) => Math.min(100, Math.max(0, ((new Date(d).getTime() - dayStart.getTime()) / (HOURS * 3600_000)) * 100));
   const nowPct = now >= dayStart.getTime() && now <= dayEnd.getTime() ? pct(new Date(now)) : null;
-  const active = (list ?? []).filter((r) => r.status === 'booked' || r.status === 'checked_in');
+  const shown = (list ?? []).filter((r) => filter === 'all' || r.kind === filter);
+  const active = shown.filter((r) => r.status === 'booked' || r.status === 'checked_in');
 
   return (
     <>
       <PageHeader
         title="Reservierungen"
         actions={
-          <Button variant="primary" icon={<CalendarPlus className="h-5 w-5" />} onClick={() => setDialog({ date })}>
+          <Button variant="primary" icon={<CalendarPlus className="h-5 w-5" />} onClick={() => setDialog({ date, ...(filter !== 'all' && { kind: filter }) })}>
             Neue Reservierung
           </Button>
         }
       >
-        Tippen Sie in eine Tischzeile, um eine Reservierung zu dieser Uhrzeit anzulegen.
+        Tippen Sie in eine Zeile, um eine Reservierung zu dieser Uhrzeit anzulegen.
       </PageHeader>
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -101,6 +124,10 @@ export function ReservationsPage() {
             </button>
           )}
         </div>
+      </div>
+
+      <div className="mb-4">
+        <KindFilter value={filter} onChange={setFilter} available={(k) => bookables(config, k).some((b) => b.active)} />
       </div>
 
       {term && (
@@ -140,6 +167,7 @@ export function ReservationsPage() {
                     onClick={() => {
                       const day = isoDate(new Date(r.starts_at));
                       setDate(day);
+                      if (filter !== r.kind) setFilter('all'); // the opened one must be visible behind the dialog
                       setDialog({ ...r, date: day });
                     }}
                   >
@@ -170,7 +198,7 @@ export function ReservationsPage() {
       )}
 
       {/* Own scroll area limited to the screen height, so the hour row (and the current room label) stay visible */}
-      <div className="card overflow-auto" style={{ maxHeight: 'max(24rem, calc(100dvh - 15rem))' }}>
+      <div className="card overflow-auto" style={{ maxHeight: 'max(24rem, calc(100dvh - 23rem))' }}>
         <div className="min-w-[900px]">
           <div className="sticky top-0 z-30 flex h-8 items-center border-b border-white/10 bg-[#343e3f] text-xs font-semibold text-slate-400 shadow-md shadow-black/25">
             <div className="w-28 shrink-0 px-3">Tisch</div>
@@ -182,14 +210,14 @@ export function ReservationsPage() {
               ))}
             </div>
           </div>
-          {tablesByRoom.map(({ room, tables }) => (
-            <div key={room.id}>
-              <div className="sticky top-8 z-[25] bg-[#414a4b] px-3 py-1 text-sm font-bold text-brand-200">{room.name}</div>
-              {tables.map((t) => (
+          {groups.map((g) => (
+            <div key={g.key}>
+              <div className="sticky top-8 z-[25] bg-[#414a4b] px-3 py-1 text-sm font-bold text-brand-200">{g.title}</div>
+              {g.rows.map((t) => (
                 <div key={t.id} className="flex border-b border-white/5">
                   <div className="flex w-28 shrink-0 items-center gap-2 px-3 py-1">
                     <span className="num text-lg font-black">{t.number}</span>
-                    <span className={clsx('text-xs font-semibold', t.kind === 'snooker' ? 'text-emerald-300' : 'text-sky-300')}>{t.type_name}</span>
+                    <span className={clsx('text-xs font-semibold', kindInfo(t.kind).text)}>{t.typeName}</span>
                   </div>
                   <div
                     className="relative h-12 flex-1 cursor-pointer hover:bg-white/5"
@@ -197,7 +225,7 @@ export function ReservationsPage() {
                       const rect = e.currentTarget.getBoundingClientRect();
                       const minutes = Math.floor((((e.clientX - rect.left) / rect.width) * HOURS * 60) / 30) * 30;
                       const start = new Date(dayStart.getTime() + minutes * 60_000);
-                      setDialog({ date: isoDate(start), time: fmtTime(start), table_id: t.id });
+                      setDialog({ date: isoDate(start), time: fmtTime(start), ...t.target });
                     }}
                   >
                     {Array.from({ length: HOURS }, (_, i) => (
@@ -205,7 +233,7 @@ export function ReservationsPage() {
                     ))}
                     {nowPct !== null && <span className="absolute inset-y-0 z-10 w-0.5 bg-red-500" style={{ left: `${nowPct}%` }} />}
                     {active
-                      .filter((r) => r.table_id === t.id)
+                      .filter((r) => (isPlace(t.kind) ? r.place_id : r.table_id) === t.id)
                       .map((r) => (
                         <button
                           key={r.id}
@@ -217,11 +245,11 @@ export function ReservationsPage() {
                             'absolute inset-y-1 z-20 overflow-hidden rounded-md px-2 text-left text-xs font-semibold text-white shadow transition hover:brightness-110',
                             r.status === 'checked_in' && 'ring-2 ring-inset ring-white/75',
                           )}
-                          // colour = table kind (same cloth colours as the floor plan); checked in = white frame + tick
+                          // colour = what is reserved (tables in the cloth colours of the floor plan); checked in = white frame + tick
                           style={{
                             left: `${pct(r.starts_at)}%`,
                             width: `${Math.max(2, pct(r.ends_at) - pct(r.starts_at))}%`,
-                            background: `linear-gradient(180deg, ${CLOTH[t.kind][0]}, ${CLOTH[t.kind][1]})`,
+                            background: `linear-gradient(180deg, ${kindInfo(t.kind).color.join(', ')})`,
                           }}
                           title={`${r.customer_name} ${fmtTime(r.starts_at)}–${fmtTime(r.ends_at)} · ${statusInfo[r.status].label}`}
                         >
@@ -243,10 +271,10 @@ export function ReservationsPage() {
       </div>
 
       <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1 px-1 text-sm text-slate-400" aria-label="Legende">
-        {(['pool', 'snooker'] as const).map((k) => (
-          <span key={k} className="flex items-center gap-1.5">
-            <span className="h-3 w-5 rounded-sm" style={{ background: `linear-gradient(180deg, ${CLOTH[k][0]}, ${CLOTH[k][1]})` }} />
-            {k === 'pool' ? 'Pool' : 'Snooker'}
+        {KINDS.map((k) => (
+          <span key={k.kind} className="flex items-center gap-1.5">
+            <span className="h-3 w-5 rounded-sm" style={{ background: `linear-gradient(180deg, ${k.color.join(', ')})` }} />
+            {k.label}
           </span>
         ))}
         <span className="flex items-center gap-1.5">
@@ -269,14 +297,14 @@ export function ReservationsPage() {
             </tr>
           </thead>
           <tbody>
-            {(list ?? []).length === 0 && (
+            {list && shown.length === 0 && (
               <tr>
                 <td colSpan={7} className="py-6 text-center text-slate-400">
-                  Keine Reservierungen an diesem Tag.
+                  Keine Reservierungen {filter !== 'all' && `für ${kindInfo(filter).label} `}an diesem Tag.
                 </td>
               </tr>
             )}
-            {(list ?? []).map((r) => (
+            {shown.map((r) => (
               <tr key={r.id} className="cursor-pointer" onClick={() => setDialog({ ...r, date: isoDate(new Date(r.starts_at)) })}>
                 <td className="num whitespace-nowrap font-semibold">
                   {fmtTime(r.starts_at)}–{fmtTime(r.ends_at)}
@@ -289,7 +317,7 @@ export function ReservationsPage() {
                 <td>{r.phone}</td>
                 <td className="max-w-xs truncate">{r.notes}</td>
                 <td>
-                  <Badge color={statusInfo[r.status].color}>{statusInfo[r.status].label}</Badge>
+                  <Badge color={statusInfo[r.status].color}>{statusInfo[r.status].label}</Badge> <CancelledBy r={r} />
                 </td>
               </tr>
             ))}
@@ -313,7 +341,11 @@ export function ReservationDialog({ initial, onClose }: { initial: DialogInit; o
   const defMinutes = config?.settings.billing.reservationDefaultMinutes ?? 120;
 
   const startDate = initial.starts_at ? new Date(initial.starts_at) : null;
-  const [tableId, setTableId] = useState<number>(initial.table_id ?? config?.tables.find((t) => t.active)?.id ?? 0);
+  const firstOf = (k: ReservationKind) => (config ? bookables(config, k).find((b) => b.active)?.id ?? 0 : 0);
+  const [kind, setKind] = useState<ReservationKind>(
+    () => initial.kind ?? config?.places.find((p) => p.id === initial.place_id)?.kind ?? config?.tables.find((t) => t.id === initial.table_id)?.kind ?? KINDS.find((k) => firstOf(k.kind))?.kind ?? 'pool',
+  );
+  const [targetId, setTargetId] = useState<number>(() => initial.place_id ?? initial.table_id ?? firstOf(kind));
   const [date, setDate] = useState(initial.date ?? (startDate ? isoDate(startDate) : isoDate()));
   const [time, setTime] = useState(initial.time ?? (startDate ? fmtTime(startDate) : '19:00'));
   const [duration, setDuration] = useState(
@@ -325,6 +357,8 @@ export function ReservationDialog({ initial, onClose }: { initial: DialogInit; o
   const [notes, setNotes] = useState(initial.notes ?? '');
   const [memberId, setMemberId] = useState<number | null>(initial.member_id ?? null);
   const [pickMember, setPickMember] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [staffId, setStaffId] = useState<number | null>(null);
   const readOnly = editing && initial.status !== 'booked';
 
   const invalidate = () => {
@@ -337,7 +371,7 @@ export function ReservationDialog({ initial, onClose }: { initial: DialogInit; o
       const starts = new Date(`${date}T${time}:00`);
       const ends = new Date(starts.getTime() + duration * 60_000);
       const body = {
-        tableId,
+        ...(isPlace(kind) ? { placeId: targetId } : { tableId: targetId }),
         customerName: name,
         phone: phone || null,
         memberId,
@@ -356,7 +390,7 @@ export function ReservationDialog({ initial, onClose }: { initial: DialogInit; o
     onError,
   });
   const setStatus = useMutation({
-    mutationFn: (status: 'cancelled' | 'no_show' | 'booked') => api.post(`/api/reservations/${initial.id}/status`, { status }),
+    mutationFn: (status: 'cancelled' | 'no_show' | 'booked') => api.post(`/api/reservations/${initial.id}/status`, { status, ...(status === 'cancelled' && { staffId }) }),
     onSuccess: () => {
       invalidate();
       onClose();
@@ -365,6 +399,7 @@ export function ReservationDialog({ initial, onClose }: { initial: DialogInit; o
   });
 
   if (!config) return null;
+  const choices = bookables(config, kind).filter((b) => b.active || b.id === targetId);
   const pickedMember = (m: Member) => {
     setMemberId(m.id);
     setName(`${m.first_name} ${m.last_name}`);
@@ -382,7 +417,7 @@ export function ReservationDialog({ initial, onClose }: { initial: DialogInit; o
         <>
           {editing && initial.status === 'booked' && (
             <>
-              <Button variant="ghost" className="mr-auto text-red-400 hover:bg-red-500/15 hover:text-red-300" onClick={() => setStatus.mutate('cancelled')}>
+              <Button variant="ghost" className="mr-auto text-red-400 hover:bg-red-500/15 hover:text-red-300" onClick={() => setCancelOpen(true)}>
                 Stornieren
               </Button>
               <Button variant="ghost" onClick={() => setStatus.mutate('no_show')}>
@@ -397,7 +432,7 @@ export function ReservationDialog({ initial, onClose }: { initial: DialogInit; o
           )}
           <Button onClick={onClose}>Abbrechen</Button>
           {!readOnly && (
-            <Button variant="primary" onClick={() => save.mutate()} loading={save.isPending} disabled={!name.trim() || !tableId}>
+            <Button variant="primary" onClick={() => save.mutate()} loading={save.isPending} disabled={!name.trim() || !targetId}>
               Speichern
             </Button>
           )}
@@ -405,24 +440,44 @@ export function ReservationDialog({ initial, onClose }: { initial: DialogInit; o
       }
     >
       {readOnly && (
-        <div className="mb-4">
+        <div className="mb-4 flex items-center gap-2">
           <Badge color={statusInfo[initial.status!].color}>{statusInfo[initial.status!].label}</Badge>
+          <CancelledBy r={initial} />
         </div>
       )}
-      <fieldset disabled={readOnly} className="grid gap-4 sm:grid-cols-2">
-        <Field label="Tisch">
-          <select className="input" value={tableId} onChange={(e) => setTableId(Number(e.target.value))}>
-            {config.rooms.map((r) => (
-              <optgroup key={r.id} label={r.name}>
-                {config.tables
-                  .filter((t) => t.room_id === r.id && t.active)
-                  .map((t) => (
-                    <option key={t.id} value={t.id}>
-                      Tisch {t.number} ({t.type_name})
-                    </option>
+      <div className="mb-3">
+        <KindPicker
+          value={kind}
+          disabled={readOnly}
+          available={(k) => k === kind || firstOf(k) > 0}
+          onChange={(k) => {
+            if (k === kind) return;
+            setKind(k);
+            setTargetId(firstOf(k));
+          }}
+        />
+      </div>
+      <fieldset disabled={readOnly} className="grid gap-x-4 gap-y-2.5 sm:grid-cols-2">
+        <Field label={kind === 'dart' ? 'Dart-Platz' : isPlace(kind) ? kindInfo(kind).label : 'Tisch'}>
+          <select className="input" value={targetId} onChange={(e) => setTargetId(Number(e.target.value))}>
+            {isPlace(kind)
+              ? choices.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {kindInfo(kind).label} {b.number}
+                  </option>
+                ))
+              : config.rooms
+                  .map((r) => ({ room: r, tables: choices.filter((b) => b.roomId === r.id) }))
+                  .filter(({ tables }) => tables.length > 0)
+                  .map(({ room, tables }) => (
+                    <optgroup key={room.id} label={room.name}>
+                      {tables.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          Tisch {t.number} ({t.typeName})
+                        </option>
+                      ))}
+                    </optgroup>
                   ))}
-              </optgroup>
-            ))}
           </select>
         </Field>
         <Field label="Datum">
@@ -465,6 +520,31 @@ export function ReservationDialog({ initial, onClose }: { initial: DialogInit; o
       {pickMember && (
         <Modal open title="Mitglied auswählen" onClose={() => setPickMember(false)}>
           <MemberPicker autoFocus onSelect={pickedMember} />
+        </Modal>
+      )}
+      {cancelOpen && (
+        <Modal
+          open
+          title="Reservierung stornieren"
+          onClose={() => setCancelOpen(false)}
+          footer={
+            <>
+              <Button onClick={() => setCancelOpen(false)}>Zurück</Button>
+              <Button
+                variant="danger"
+                onClick={() => setStatus.mutate('cancelled')}
+                loading={setStatus.isPending}
+                disabled={!staffId && activeStaff(config).length > 0}
+              >
+                Reservierung stornieren
+              </Button>
+            </>
+          }
+        >
+          <p className="mb-4 text-slate-200">
+            <b>{initial.customer_name}</b> · {initial.type_name} {initial.table_number} · {fmtDate(initial.starts_at)}, {fmtTime(initial.starts_at)}–{fmtTime(initial.ends_at)} Uhr
+          </p>
+          <StaffChoice config={config} value={staffId} onChange={setStaffId} />
         </Modal>
       )}
     </Modal>

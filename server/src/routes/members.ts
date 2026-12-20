@@ -6,7 +6,7 @@ import { broadcast } from '../events.js';
 import { getSettings } from '../settings.js';
 import { availableRewards } from '../pricing.js';
 import { HttpError } from '../sessions.js';
-import { idParam, optText, parse } from '../util.js';
+import { birthDate, idParam, optText, parse } from '../util.js';
 
 const memberBody = z.object({
   memberNo: z.string().trim().max(40).nullish(),
@@ -14,6 +14,8 @@ const memberBody = z.object({
   lastName: z.string().trim().min(1, 'Nachname fehlt').max(80),
   phone: z.string().trim().max(40).nullish(),
   email: z.string().trim().max(120).nullish(),
+  birthday: birthDate,
+  birthdayMailConsent: z.boolean().optional(), // left out = unchanged
   categoryId: z.number().int().positive(),
   clubId: z.number().int().positive().nullish(),
   notes: optText,
@@ -30,7 +32,7 @@ const clubBody = z.object({
 });
 
 const MEMBER_LIST = `
-  SELECT m.id, m.member_no, m.first_name, m.last_name, m.phone, m.email, m.customer_category_id, cc.name AS category_name,
+  SELECT m.id, m.member_no, m.first_name, m.last_name, m.phone, m.email, m.birthday, m.birthday_mail_consent_at, m.customer_category_id, cc.name AS category_name,
          cc.color AS category_color, m.club_id, cl.name AS club_name, m.notes, m.active, (m.photo IS NOT NULL) AS has_photo,
          coalesce((SELECT sum(points) FROM bonus_transactions b WHERE b.member_id = m.id), 0)::int AS bonus_points,
          (SELECT max(s.ended_at) FROM sessions s WHERE s.member_id = m.id) AS last_visit
@@ -99,9 +101,9 @@ export default async function memberRoutes(app: FastifyInstance) {
   app.post('/api/members', { preHandler: requireUser }, async (req) => {
     const b = parse(memberBody, req.body);
     const row = await one<{ id: number }>(
-      `INSERT INTO members (member_no, first_name, last_name, phone, email, customer_category_id, club_id, notes)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-      [b.memberNo || null, b.firstName, b.lastName, b.phone || null, b.email || null, b.categoryId, b.clubId ?? null, b.notes ?? null],
+      `INSERT INTO members (member_no, first_name, last_name, phone, email, customer_category_id, club_id, notes, birthday, birthday_mail_consent_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9, CASE WHEN $10::boolean THEN now() END) RETURNING id`,
+      [b.memberNo || null, b.firstName, b.lastName, b.phone || null, b.email || null, b.categoryId, b.clubId ?? null, b.notes ?? null, b.birthday || null, b.birthdayMailConsent ?? false],
     ).catch(uniqueViolation);
     broadcast('members', 'clubs');
     return { id: row!.id };
@@ -113,8 +115,10 @@ export default async function memberRoutes(app: FastifyInstance) {
     if (b.active === false && req.user!.role !== 'admin') throw new HttpError(403, 'Nur Administratoren können Mitglieder deaktivieren');
     await q(
       `UPDATE members SET member_no = $2, first_name = $3, last_name = $4, phone = $5, email = $6, customer_category_id = $7,
-         club_id = $8, notes = $9, active = coalesce($10, active) WHERE id = $1`,
-      [id, b.memberNo || null, b.firstName, b.lastName, b.phone || null, b.email || null, b.categoryId, b.clubId ?? null, b.notes ?? null, b.active ?? null],
+         club_id = $8, notes = $9, active = coalesce($10, active), birthday = $11,
+         birthday_mail_consent_at = CASE WHEN $12::boolean IS NULL THEN birthday_mail_consent_at WHEN $12::boolean THEN coalesce(birthday_mail_consent_at, now()) END
+       WHERE id = $1`,
+      [id, b.memberNo || null, b.firstName, b.lastName, b.phone || null, b.email || null, b.categoryId, b.clubId ?? null, b.notes ?? null, b.active ?? null, b.birthday || null, b.birthdayMailConsent ?? null],
     ).catch(uniqueViolation);
     broadcast('members', 'clubs', 'floor');
     return { id };
